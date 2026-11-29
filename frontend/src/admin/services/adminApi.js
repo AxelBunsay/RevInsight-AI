@@ -323,6 +323,9 @@ export const adminApi = {
   getTransaction: (id) => request(`/api/dashboard/transactions/${id}`),
   updateTransaction: (id, transaction) => request(`/api/dashboard/transactions/${id}`, { method: 'PUT', body: JSON.stringify(transaction) }),
   getMechanics: () => request('/api/mechanics/all'),
+  getMechanicScheduleEntries: () => request('/api/mechanics/schedule/admin'),
+  reviewMechanicScheduleEntry: (id, status, note = '') => request(`/api/mechanics/schedule/${id}/review`, { method: 'POST', body: JSON.stringify({ status, note }) }),
+  overrideMechanicScheduleEntry: (id, note) => request(`/api/mechanics/schedule/${id}/override`, { method: 'POST', body: JSON.stringify({ note }) }),
   createMechanic: (mechanic) => request('/api/mechanics/create', { method: 'POST', body: JSON.stringify(mechanic) }),
   updateMechanic: (id, mechanic) => request(`/api/mechanics/${id}`, { method: 'PUT', body: JSON.stringify(mechanic) }),
   deleteMechanic: (id) => request(`/api/mechanics/${id}`, { method: 'DELETE' }),
@@ -339,6 +342,7 @@ export const adminApi = {
     const suffix = params.toString() ? `?${params.toString()}` : '';
     return request(`/api/service-requests${suffix}`);
   },
+  getServiceReplacementMechanics: (requestId) => request(`/api/service-requests/${requestId}/replacements`),
   getPosInventory: getInventoryItems,
   walkIn: (suffix = '', body) => request('/api/dashboard/walk-ins' + suffix, body === undefined ? {} : { method: 'POST', body: body instanceof FormData ? body : JSON.stringify(body) }),
   getServices: () => request('/api/admin/services', { cache: 'no-store' }),
@@ -383,6 +387,9 @@ export const adminApi = {
   updateService: (id, service) => request(`/api/admin/services/${id}`, { method: 'PUT', body: JSON.stringify(service) }),
   deleteService: (id) => request(`/api/admin/services/${id}`, { method: 'DELETE' }),
   confirmServiceRequest: (requestId, mechanicId) => request('/api/service-requests/assign', { method: 'PUT', body: JSON.stringify({ requestId, mechanicId }) }),
+  reassignServiceRequest: (requestId, mechanicId, reason) => request('/api/service-requests/reassign', { method: 'PUT', body: JSON.stringify({ requestId, mechanicId, reason }) }),
+  proposeServiceReschedule: (requestId, scheduledDate, startTime) => request(`/api/service-requests/${requestId}/schedule/propose`, { method: 'POST', body: JSON.stringify({ scheduledDate, startTime }) }),
+  confirmServiceAttendance: (requestId) => request(`/api/service-requests/${requestId}/attendance/admin-confirm`, { method: 'POST', body: JSON.stringify({}) }),
   updateAdminServiceRequestStatus: (requestId, status, details = {}) => request('/api/service-requests/status/admin', { method: 'PUT', body: JSON.stringify({ requestId, status, ...details }) })
 };
 

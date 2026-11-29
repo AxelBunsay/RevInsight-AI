@@ -182,6 +182,26 @@ const serviceRequestSchema = new mongoose.Schema({
     type: Date,
     default: null
   },
+  assignmentVersion: { type: Number, default: 0 },
+  attendance: {
+    confirmationStatus: { type: String, enum: ['unconfirmed', 'confirmed', 'reported-unavailable'], default: 'unconfirmed' },
+    confirmedAt: { type: Date, default: null },
+    confirmedByAdminAt: { type: Date, default: null },
+    confirmedByAdmin: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: null },
+    checkedInAt: { type: Date, default: null },
+    unavailableReportedAt: { type: Date, default: null },
+    unavailableReason: { type: String, default: '', maxlength: 500 },
+    confirmationAlertedAt: { type: Date, default: null },
+    checkInAlertedAt: { type: Date, default: null }
+  },
+  scheduleChange: {
+    status: { type: String, enum: ['pending', 'accepted', 'declined', null], default: null },
+    scheduledDate: { type: Date, default: null },
+    startTime: { type: String, default: null },
+    proposedAt: { type: Date, default: null },
+    proposedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: null },
+    respondedAt: { type: Date, default: null }
+  },
   createdAt: {
     type: Date,
     default: Date.now

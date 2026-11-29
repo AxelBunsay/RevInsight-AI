@@ -194,6 +194,7 @@ export const api = {
   reorder: (orderId) => request(`/api/orders/${orderId}/reorder`, { method: 'POST', tokenKey: 'customerToken' }),
   cancelQueueRequest: id => request('/api/service-requests/' + id + '/queue/cancel', { method: 'POST', tokenKey: 'customerToken' }),
   getCustomerServiceRequests: () => request('/api/service-requests/my', { tokenKey: 'customerToken' }),
+  respondToServiceScheduleChange: (requestId, accept) => request(`/api/service-requests/${requestId}/schedule/respond`, { method: 'POST', body: JSON.stringify({ accept }), tokenKey: 'customerToken' }),
   submitServiceRequestPayment: (requestId, payment) => {
     const body = new FormData();
     body.append('reference', payment.reference);
@@ -206,6 +207,9 @@ export const api = {
   getMechanicStats: (mechanicId) => request(`/api/mechanic/${encodeURIComponent(mechanicId)}/stats`, { tokenKey: 'mechanicToken' }),
   updateMechanicProfile: (profile) => request('/api/mechanics/profile', { method: 'PUT', body: JSON.stringify(profile), tokenKey: 'mechanicToken' }),
   getMechanicJobs: () => request('/api/service-requests/mechanic', { tokenKey: 'mechanicToken' }),
+  getMechanicSchedule: () => request('/api/mechanics/schedule', { tokenKey: 'mechanicToken', cache: 'no-store' }),
+  createMechanicSchedule: (schedule) => request('/api/mechanics/schedule', { method: 'POST', body: JSON.stringify(schedule), tokenKey: 'mechanicToken' }),
+  updateServiceAttendance: (requestId, action, details = {}) => request(`/api/service-requests/${requestId}/attendance/${action}`, { method: 'POST', body: JSON.stringify(details), tokenKey: 'mechanicToken' }),
   getMechanicQuoteRequests: () => request('/api/service-requests/mechanic/quotes', { tokenKey: 'mechanicToken' }),
   submitMechanicQuote: (requestId, quote) => request(`/api/service-requests/${requestId}/quote`, { method: 'POST', body: JSON.stringify(quote), tokenKey: 'mechanicToken' }),
   declineMechanicQuoteRequest: (requestId, reason) => request(`/api/service-requests/${requestId}/quote/decline`, { method: 'POST', body: JSON.stringify({ reason }), tokenKey: 'mechanicToken' }),

@@ -6,6 +6,7 @@ const mongoose = require('mongoose');
 const Admin = require('./models/adminModels/admin');
 const ReservationSettings = require('./models/reservationSettings');
 const { expireReservations } = require('./controllers/reservationController');
+const { processAttendanceAlerts } = require('./controllers/mechanicScheduleController');
 
 const mongoUri = process.env.MONGODB_URI;
 const port = process.env.PORT || 5000;
@@ -50,6 +51,11 @@ mongoose
       expireReservations().catch(error => console.error('Reservation expiry check failed:', error));
     }, 15 * 60 * 1000);
     reservationExpiryInterval.unref();
+    const mechanicAttendanceInterval = setInterval(() => {
+      processAttendanceAlerts().catch(error => console.error('Mechanic attendance alert check failed:', error));
+    }, 5 * 60 * 1000);
+    mechanicAttendanceInterval.unref();
+    processAttendanceAlerts().catch(error => console.error('Initial mechanic attendance alert check failed:', error));
   })
   .catch(err => {
     console.error('MongoDB connection error:', err);

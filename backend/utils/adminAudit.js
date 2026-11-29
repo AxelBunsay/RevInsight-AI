@@ -1,7 +1,7 @@
 const { getManilaDateParts } = require('./revenue');
 const { randomUUID } = require('crypto');
 const AdminAudit = require('../models/adminAudit');
-const fields = ['status', 'paymentStatus', 'mechanic', 'mechanicId', 'amountPaid', 'balanceDue', 'totalPrice', 'refundDecision', 'completedAt', 'reviewVersion', 'confirmedZeroSales', 'createdAt'];
+const fields = ['status', 'paymentStatus', 'mechanic', 'mechanicId', 'scheduledDate', 'assignmentVersion', 'amountPaid', 'balanceDue', 'totalPrice', 'refundDecision', 'completedAt', 'reviewVersion', 'confirmedZeroSales', 'createdAt'];
 function auditSnapshot(record) {
   return Object.fromEntries(fields.map(key => {
     const value = record?.[key];

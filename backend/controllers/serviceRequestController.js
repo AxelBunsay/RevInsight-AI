@@ -5,6 +5,8 @@ const Mechanic = require("../models/mechanic");
 const BusinessRecord = require("../models/businessRecord");
 const User = require("../models/user");
 const Notification = require("../models/notification");
+const { validateScheduledMechanicAssignment } = require('../utils/mechanicScheduling');
+const { parseManilaDate } = require('../utils/manilaDate');
 const mongoose = require("mongoose");
 const ReservationSettings = require("../models/reservationSettings");
 const {
@@ -204,8 +206,18 @@ const transitionServiceRequestStatus = async ({
       }
 
       const now = new Date();
-      if (status === 'in-progress' || isUnassignedClaim) await checkAvailableMechanic(mechanicId, session, status === 'in-progress');
       const assignment = request.status === "pending" && status === "assigned";
+      const needsScheduleRecheck = request.scheduledDate && (assignment || status === 'accepted' || status === 'in-progress');
+      if (needsScheduleRecheck) {
+        const mechanic = await Mechanic.findOne({
+          _id: mechanicId,
+          isActive: true,
+          ...(status === 'in-progress' ? {} : { availabilityStatus: { $nin: ['busy', 'on-leave'] } })
+        }).session(session);
+        if (!mechanic) throw Object.assign(new Error('Mechanic is not available.'), { status: 409 });
+        await validateScheduledMechanicAssignment(mechanic, request, session);
+      }
+      if (status === 'in-progress' || isUnassignedClaim) await checkAvailableMechanic(mechanicId, session, status === 'in-progress');
       result = await ServiceRequest.findOneAndUpdate(
         {
           _id: request._id,
@@ -621,6 +633,7 @@ const assignMechanic = async (req, res) => {
         throw Object.assign(new Error('This service request can no longer be assigned.'), { status: 400 });
       }
       await checkAvailableMechanic(mechanicId, session);
+      if (serviceRequest.scheduledDate) await validateScheduledMechanicAssignment(mechanic, serviceRequest, session);
       const before = auditSnapshot(serviceRequest);
       serviceRequest.mechanic = mechanicId;
       serviceRequest.mechanicId = mechanicId;
@@ -673,6 +686,146 @@ const assignMechanic = async (req, res) => {
     res.status(error.status || 500).json({ message: error.status ? error.message : "Mechanic assignment could not be saved." });
   } finally {
     if (session) await session.endSession();
+  }
+};
+
+const reassignMechanic = async (req, res) => {
+  let session;
+  try {
+    const { requestId, mechanicId, reason = '' } = req.body || {};
+    if (!mongoose.Types.ObjectId.isValid(requestId) || !mongoose.Types.ObjectId.isValid(mechanicId)) {
+      return res.status(400).json({ message: 'Choose a valid service request and replacement mechanic.' });
+    }
+    if (typeof reason !== 'string' || reason.trim().length < 3 || reason.trim().length > 300) {
+      return res.status(400).json({ message: 'Provide a reassignment reason between 3 and 300 characters.' });
+    }
+    session = await mongoose.startSession();
+    let serviceRequest;
+    let changed = false;
+    await session.withTransaction(async () => {
+      serviceRequest = await ServiceRequest.findById(requestId).session(session);
+      if (!serviceRequest) throw Object.assign(new Error('Service request not found.'), { status: 404 });
+      if (!['assigned', 'confirmed', 'accepted'].includes(serviceRequest.status)) {
+        throw Object.assign(new Error('Only upcoming assigned requests can be reassigned.'), { status: 409 });
+      }
+      const currentMechanicId = serviceRequest.mechanic || serviceRequest.mechanicId;
+      if (String(currentMechanicId) === String(mechanicId)) return;
+      const mechanic = await Mechanic.findOne({
+        _id: mechanicId,
+        isActive: true,
+        availabilityStatus: { $nin: ['busy', 'on-leave'] }
+      }).session(session);
+      if (!mechanic) throw Object.assign(new Error('Replacement mechanic is not available.'), { status: 409 });
+      await checkAvailableMechanic(mechanicId, session);
+      await validateScheduledMechanicAssignment(mechanic, serviceRequest, session);
+
+      const before = auditSnapshot(serviceRequest);
+      serviceRequest.mechanic = mechanicId;
+      serviceRequest.mechanicId = mechanicId;
+      serviceRequest.assignmentVersion = Number(serviceRequest.assignmentVersion || 0) + 1;
+      serviceRequest.attendance = { confirmationStatus: 'unconfirmed' };
+      serviceRequest.statusHistory.push({
+        status: serviceRequest.status,
+        timestamp: new Date(),
+        note: `Reassigned to ${mechanic.firstName} ${mechanic.lastName}. ${reason.trim()}`
+      });
+      await serviceRequest.save({ session });
+      await recordAuditChange({ req, session, recordType: 'service', before, after: serviceRequest, action: 'mechanic_reassigned', reason });
+      if (serviceRequest.user || serviceRequest.customerId) {
+        const dedupeKey = `service-assignment:${serviceRequest._id}:${serviceRequest.assignmentVersion}`;
+        await Notification.updateOne({ dedupeKey }, {
+          $setOnInsert: {
+            audience: 'customer',
+            customerId: serviceRequest.customerId || serviceRequest.user,
+            type: 'service_assignment_changed',
+            message: `Your ${serviceRequest.serviceType} assignment has changed. New mechanic: ${mechanic.firstName} ${mechanic.lastName}. ${serviceRequest.scheduledDate ? `Scheduled ${new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeZone: 'Asia/Manila' }).format(serviceRequest.scheduledDate)} at ${serviceRequest.startTime || 'time to be confirmed'}.` : 'Your service remains in the queue.'}`,
+            link: `/customer/reservations/${serviceRequest._id}`,
+            recordId: serviceRequest._id,
+            recordType: 'service',
+            dedupeKey
+          }
+        }, { upsert: true, session });
+      }
+      changed = true;
+    });
+    if (!changed) return res.json({ message: 'Request already has this mechanic.', serviceRequest });
+    res.json({ message: 'Service request reassigned.', serviceRequest });
+  } catch (error) {
+    res.status(error.status || 500).json({ message: error.status ? error.message : 'Service request could not be reassigned.' });
+  } finally {
+    if (session) await session.endSession();
+  }
+};
+
+const proposeServiceReschedule = async (req, res) => {
+  try {
+    const { scheduledDate, startTime } = req.body || {};
+    const date = parseManilaDate(scheduledDate);
+    if (!date || !/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime || '')) {
+      return res.status(400).json({ message: 'Provide a valid Manila date and 24-hour start time.' });
+    }
+    if (new Date(`${scheduledDate}T${startTime}:00+08:00`) <= new Date()) {
+      return res.status(409).json({ message: 'The proposed schedule must be in the future.' });
+    }
+    const serviceRequest = await ServiceRequest.findById(req.params.id);
+    if (!serviceRequest || !serviceRequest.scheduledDate || !['assigned', 'confirmed', 'accepted'].includes(serviceRequest.status)) {
+      return res.status(409).json({ message: 'Only future scheduled assignments can be offered a new time.' });
+    }
+    const proposedAt = new Date();
+    serviceRequest.scheduleChange = {
+      status: 'pending', scheduledDate: date, startTime, proposedAt,
+      proposedBy: req.admin?.id || req.user?.userId || req.user?.id, respondedAt: null
+    };
+    await serviceRequest.save();
+    const dedupeKey = `service-reschedule:${serviceRequest._id}:${proposedAt.getTime()}`;
+    await Notification.updateOne({ dedupeKey }, {
+      $setOnInsert: {
+        audience: 'customer',
+        customerId: serviceRequest.customerId || serviceRequest.user,
+        type: 'service_schedule_change',
+        message: `A new time is proposed for ${serviceRequest.serviceType}: ${new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeZone: 'Asia/Manila' }).format(date)} at ${startTime}. Accept or decline the change in your service request.`,
+        link: `/customer/reservations/${serviceRequest._id}`,
+        recordId: serviceRequest._id,
+        recordType: 'service',
+        dedupeKey
+      }
+    }, { upsert: true });
+    res.json({ message: 'Reschedule offer sent for customer confirmation.', serviceRequest });
+  } catch (error) {
+    console.error('[proposeServiceReschedule] error', error);
+    res.status(500).json({ message: 'Reschedule offer could not be sent.' });
+  }
+};
+
+const getReplacementMechanics = async (req, res) => {
+  try {
+    const serviceRequest = await ServiceRequest.findById(req.params.id);
+    if (!serviceRequest) return res.status(404).json({ message: 'Service request not found.' });
+    if (!['assigned', 'confirmed', 'accepted'].includes(serviceRequest.status)) {
+      return res.status(409).json({ message: 'Only upcoming assigned requests can be reassigned.' });
+    }
+    const currentMechanicId = serviceRequest.mechanic || serviceRequest.mechanicId;
+    const mechanics = await Mechanic.find({
+      _id: { $ne: currentMechanicId },
+      isActive: true,
+      availabilityStatus: { $nin: ['busy', 'on-leave'] }
+    }).select('_id firstName lastName specialization availabilityStatus');
+    const eligible = [];
+    for (const mechanic of mechanics) {
+      try {
+        await validateScheduledMechanicAssignment(mechanic, serviceRequest);
+        eligible.push({
+          id: String(mechanic._id), firstName: mechanic.firstName, lastName: mechanic.lastName,
+          specialization: mechanic.specialization, availabilityStatus: mechanic.availabilityStatus
+        });
+      } catch (error) {
+        if (error.status !== 409) throw error;
+      }
+    }
+    res.json({ mechanics: eligible });
+  } catch (error) {
+    console.error('[getReplacementMechanics] error', error);
+    res.status(500).json({ message: 'Qualified replacement mechanics could not be loaded.' });
   }
 };
 
@@ -1002,6 +1155,7 @@ const checkoutQuote = async (req, res) => {
       const conflict = !booking.queueKey && await ServiceRequest.exists({_id:{$ne:booking._id}, $or:[{mechanic:booking.mechanicId},{mechanicId:booking.mechanicId}],
         scheduledDate:booking.scheduledDate,startTime:{$lt:booking.endTime},endTime:{$gt:booking.startTime},status:{$nin:['cancelled','declined']}}).session(session);
       if (!owner || conflict) throw Object.assign(new Error('The assigned mechanic is unavailable for this time.'), {status:409});
+      await validateScheduledMechanicAssignment(owner, booking, session);
       booking.quoteCheckout = method === 'GCash' ? 'gcash' : booking.queueKey ? 'cash' : 'pay-at-shop';
       if (booking.quoteCheckout === 'pay-at-shop') {
         booking.downPaymentAmount = 0;
@@ -1306,6 +1460,9 @@ module.exports = {
   submitServicePayment,
   reviewServicePayment,
   assignMechanic,
+  reassignMechanic,
+  proposeServiceReschedule,
+  getReplacementMechanics,
   getAllServiceRequests,
   getAdminServiceRequestReceipts,
   markServicePaidAtShop,

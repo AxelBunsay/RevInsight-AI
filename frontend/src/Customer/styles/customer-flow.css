@@ -2468,6 +2468,11 @@
 .customer-reservation-detail-meta strong { display: block; }
 .customer-reservation-detail-meta span { color: #82756c; font-size: 9px; }
 .customer-reservation-detail-meta strong { margin-top: 5px; color: #332b25; font-size: 11px; }
+.customer-booking-not-confirmed { margin: 14px 0 0; padding: 10px 12px; border-left: 3px solid #bd7a15; background: #fff7e8; color: #68460f; font-size: 12px; line-height: 1.5; }
+.customer-schedule-change { display: grid; gap: 8px; margin-top: 15px; padding: 13px 14px; border-top: 1px solid #e8dfd7; border-bottom: 1px solid #e8dfd7; }
+.customer-schedule-change strong { color: #332b25; font-size: 13px; }
+.customer-schedule-change p { margin: 0; color: #655b54; font-size: 12px; line-height: 1.5; }
+.customer-schedule-change > div { display: flex; flex-wrap: wrap; gap: 8px; }
 .customer-reservation-timeline { display: grid; gap: 0; margin: 16px 0 24px; padding: 0; list-style: none; }
 .customer-reservation-timeline li { position: relative; display: flex; gap: 12px; min-height: 56px; color: #958980; }
 .customer-reservation-timeline li:not(:last-child)::after { position: absolute; top: 25px; left: 10px; width: 2px; height: calc(100% - 12px); background: #e8ded6; content: ''; }

@@ -129,6 +129,20 @@ export default function ReservationDetail() {
     }
   };
 
+  const respondToReschedule = async (accept) => {
+    setError('');
+    setIsSaving(true);
+    try {
+      const response = await api.respondToServiceScheduleChange(serviceBooking._id, accept);
+      setServiceBooking(response.serviceRequest);
+      setMessage(accept ? 'The proposed schedule is confirmed.' : 'The proposed schedule was declined. Your existing schedule remains unchanged.');
+    } catch (requestError) {
+      setError(requestError.message || 'Schedule response could not be saved.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   if (isLoading) return <CustomerPage title="Reservation" description="Loading reservation details."><p>Loading...</p></CustomerPage>;
 
   if (serviceReservation) return <CustomerPage title="Booking details" description="Follow your service booking from confirmation to pickup.">
@@ -151,6 +165,8 @@ export default function ReservationDetail() {
           <div className="customer-reservation-card-top"><div><p className="customer-eyebrow">SERVICE BOOKING · {serviceBooking.code || serviceBooking._id}</p><h1>{formatServiceName(serviceBooking.serviceType, serviceBooking.units, serviceBooking.unitLabel)}</h1><p>{serviceBooking.pricePerUnit ? `${serviceUnitSummary(serviceBooking.units || 1, serviceBooking.unitLabel)} · ` : ''}{serviceBooking.scheduledDate ? formatDate(serviceBooking.scheduledDate) : serviceBooking.queueKey ? 'Service queue' : 'Date to be confirmed'}{serviceBooking.startTime ? ` · ${serviceBooking.startTime} - ${serviceBooking.endTime}` : ''}{serviceBooking.vehicle ? ` · ${serviceBooking.vehicle}` : ''}</p></div><span className={`customer-status-pill ${statusClass(serviceStatus)}`}>{serviceStatus}</span></div>
           {serviceBooking.partsSource === 'customer' && <span className="customer-parts-source-tag">Own parts</span>}
           <div className="customer-reservation-detail-meta"><div><span>Parts</span><strong>{serviceBooking.partsSource === 'customer' ? 'Customer brings own parts' : 'From the shop'}</strong></div>{!quotePending && <><ServicePriceBreakdown servicePriceTotal={serviceBooking.servicePriceTotal} mechanicFeeTotal={serviceBooking.mechanicFeeTotal} estimatedPrice={serviceBooking.estimatedPrice} /><ServicePaymentBreakdown booking={serviceBooking} /></>}<div><span>Mechanic</span><strong>{[serviceBooking.mechanic?.firstName,serviceBooking.mechanic?.lastName].filter(Boolean).join(' ') || 'Awaiting assignment'}</strong></div><div><span>Payment</span><strong>{serviceBooking.paymentStatus === 'Payment Pending' && serviceBooking.quoteCheckout === 'pay-at-shop' ? 'Payment due' : serviceBooking.paymentStatus}</strong></div><div><span>Reference</span><strong>{serviceBooking.paymentReference || serviceBooking.code || serviceBooking._id}</strong></div></div>
+          {serviceBooking.scheduledDate && serviceBooking.attendance?.confirmationStatus !== 'confirmed' && <p className="customer-booking-not-confirmed">The scheduled mechanic assignment is not confirmed yet. The shop will update you if it changes.</p>}
+          {serviceBooking.scheduleChange?.status === 'pending' && <div className="customer-schedule-change" role="status"><strong>Proposed schedule change</strong><p>{new Date(serviceBooking.scheduleChange.scheduledDate).toLocaleDateString('en-PH', { dateStyle: 'medium', timeZone: 'Asia/Manila' })} at {serviceBooking.scheduleChange.startTime}. Your current schedule remains until you accept.</p><div><button className="customer-primary-button" type="button" disabled={isSaving} onClick={() => respondToReschedule(true)}>Accept new time</button><button className="customer-secondary-button" type="button" disabled={isSaving} onClick={() => respondToReschedule(false)}>Decline</button></div></div>}
           {serviceBooking.quoteStatus && serviceBooking.customerPartsNote && <p><strong>Parts you will bring:</strong> {serviceBooking.customerPartsNote}</p>}
           {(quotePending || serviceBooking.quoteCheckout === 'awaiting') && <CustomerQuoteActions
             booking={serviceBooking}
