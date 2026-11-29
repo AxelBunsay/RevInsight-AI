@@ -35,8 +35,8 @@ export default function ContributorList({ concentration }) {
     setShowAll(false);
   };
 
-  return <details className="ai-revenue-contributors">
-    <summary>Search and filter contributors <span>({contributors.length})</span></summary>
+  return <section className="ai-revenue-contributors" aria-labelledby="ai-revenue-contributors-title">
+    <h3 id="ai-revenue-contributors-title" className="ai-revenue-contributors__heading">Revenue contributors <span>({contributors.length})</span></h3>
     <div className="ai-revenue-contributors__body">
       <div className="ai-revenue-contributors__filters">
         <label>Search by product or service
@@ -70,5 +70,5 @@ export default function ContributorList({ concentration }) {
       </button>}
       <small>Search and type filters affect only this list. Revenue totals and concentration risk remain based on the selected scope.</small>
     </div>
-  </details>;
+  </section>;
 }

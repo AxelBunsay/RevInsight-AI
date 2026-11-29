@@ -11,6 +11,7 @@ const aiRevenueAnalysis = readSource('../components/dashboard/AIRevenueAnalysis.
 const transactionsComponent = readSource('../pages/Transactions.jsx');
 const adminLayout = readSource('../layouts/AdminLayout.jsx');
 const dashboardPage = readSource('../pages/Dashboard.jsx');
+const dashboardView = readSource('../pages/DashboardView.jsx');
 
 describe('admin responsive layout styles', () => {
   it('lets shared admin pages fill the main area with responsive side padding', () => {
@@ -74,7 +75,33 @@ describe('admin responsive layout styles', () => {
   it('allows dashboard panels to grow into available width', () => {
     expect(dashboardStyles).toContain('repeat(auto-fit, minmax(min(100%, 320px), 1fr))');
     expect(dashboardStyles).toContain('repeat(auto-fit, minmax(min(100%, 350px), 1fr))');
-    expect(dashboardStyles).toContain('.admin-sales-chart__canvas');
+    expect(dashboardStyles).toContain('.admin-sales-chart .admin-revenue-trend-chart__plot');
+    expect(dashboardStyles).toContain('.admin-root .admin-revenue-trend-chart__plot {');
+    expect(dashboardStyles).not.toContain('.admin-root .ai-revenue-chart__bar');
+    expect(dashboardStyles).not.toContain('.admin-sales-chart__canvas');
+  });
+
+  it('keeps the minimal dashboard cards and search responsive across breakpoints', () => {
+    expect(dashboardView).toContain('className="admin-dashboard-summary-grid"');
+    expect(dashboardView).toContain('className="admin-dashboard-search"');
+    expect(dashboardStyles).toContain('grid-template-columns: repeat(4, minmax(0, 1fr));');
+    expect(dashboardStyles).toContain('grid-template-columns: repeat(2, minmax(0, 1fr));');
+    expect(dashboardStyles).toContain('.admin-root .admin-dashboard-summary-grid {\n    grid-template-columns: 1fr;');
+    expect(dashboardStyles).toContain('border-radius: 999px;');
+  });
+
+  it('keeps the Ask AI launcher below the sidebar and the dialog within mobile viewport bounds', () => {
+    expect(dashboardStyles).toContain('.admin-root .admin-dashboard-ai-launcher {\n  position: fixed;\n  z-index: 25;');
+    expect(layoutStyles).toContain('.admin-root .sidebar {\n  position: fixed;\n  z-index: 30;');
+    expect(dashboardStyles).toContain('padding-bottom: 92px;');
+    expect(dashboardStyles).toContain('pointer-events: none;');
+    expect(dashboardStyles).toContain('pointer-events: auto;');
+    expect(dashboardStyles).toContain('right: calc(max(24px, env(safe-area-inset-right)) + 126px);');
+    expect(dashboardStyles).toContain('bottom: max(24px, env(safe-area-inset-bottom));');
+    expect(dashboardStyles).toContain('height: min(68dvh, 620px);');
+    expect(dashboardStyles).toContain('height: min(65dvh, 600px);');
+    expect(dashboardStyles).toContain('transition: opacity 220ms ease-in, transform 220ms ease-in, visibility 0s linear 220ms;');
+    expect(dashboardStyles).toContain('@media (prefers-reduced-motion: reduce) {');
   });
 
   it('places the dashboard heading and notification controls in one top row', () => {

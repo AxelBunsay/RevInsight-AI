@@ -1,6 +1,6 @@
 import ContributorList from './ContributorList';
 import QuarterCompletenessReview from './QuarterCompletenessReview';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import RevenueAnswerChart from './RevenueAnswerChart';
 import { adminApi } from '../../services/adminApi';
 import MarkdownAnswer from './MarkdownAnswer';
@@ -9,6 +9,7 @@ import { AdminModalPortal } from '../../pages/ManagementPageComponents';
 import useAdminModalEffects from '../useAdminModalEffects';
 import RevenueCardInsights from './RevenueCardInsights';
 import { createRevenueFiguresFingerprint } from './revenueAnalysisFingerprint';
+import RevenueTrendChart from './RevenueTrendChart';
 import riskThresholds from '../../../../../shared/revenueRiskConfig.json';
 
 const peso = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP', maximumFractionDigits: 0 });
@@ -144,69 +145,33 @@ function normalizeContributors(items, getName) {
     .sort((left, right) => right.value - left.value);
 }
 
-function QuarterlyBarChart({ quarters, estimate, selectedKey, currentKey }) {
-  const minWidth = 700;
-  const height = 190;
-  if (!quarters.length) return null;
-  const chartBars = [
-    ...quarters.map((row) => ({
-      key: `${row.year}-Q${row.quarter}`,
-      label: quarterLabel(row.year, row.quarter),
+function QuarterlyRevenueLineChart({ quarters, estimate, selectedKey, currentKey }) {
+  const includesCurrentPeriod = quarters.some((row) => `${row.year}-Q${row.quarter}` === currentKey);
+  const series = quarters.filter((row) => row.count > 0).map((row) => {
+    const key = `${row.year}-Q${row.quarter}`;
+    const inProgress = key === currentKey;
+    return {
+      key,
+      label: quarterLabel(row.year, row.quarter) + (inProgress ? ' · in progress' : ''),
       value: row.revenue,
-      count: row.count,
-      inProgress: `${row.year}-Q${row.quarter}` === currentKey,
-      selected: `${row.year}-Q${row.quarter}` === selectedKey,
-      estimate: false
-    })),
-    ...(estimate ? [{
-      key: estimate.target,
-      label: 'Forecast',
-      value: estimate.expected,
-      count: null,
-      inProgress: false,
-      selected: false,
-      estimate: true
-    }] : [])
-  ];
-  const max = Math.max(...chartBars.map((bar) => bar.value || 0), 1);
-  const width = Math.max(minWidth, chartBars.length * 45);
-  const baseline = height - 28;
-  const plotHeight = height - 48;
-  const slotWidth = width / chartBars.length;
-  const barWidth = Math.max(5, Math.min(36, slotWidth * 0.58));
+      transactions: row.count,
+      status: inProgress ? 'in-progress' : 'recorded'
+    };
+  });
+  if (includesCurrentPeriod && !series.some((row) => row.key === currentKey)) {
+    const [year, quarter] = currentKey.split('-Q').map(Number);
+    if (year && quarter) series.push({ key: currentKey, label: quarterLabel(year, quarter) + ' · in progress', value: null, recorded: false, status: 'in-progress' });
+  }
+  if (!series.length) return null;
 
-  return <div className={`ai-revenue-chart${estimate ? ' has-estimate' : ''}`} role="img" aria-label="Quarterly revenue bar chart. Hover or focus a bar for revenue and transaction count.">
-    <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" style={{ minWidth: `${width}px` }}>
-      <line className="ai-revenue-chart__baseline" x1="0" y1={baseline} x2={width} y2={baseline} />
-      {chartBars.map((bar, index) => {
-        const barHeight = bar.value > 0 ? Math.max(2, bar.value / max * plotHeight) : 1;
-        const x = index * slotWidth + (slotWidth - barWidth) / 2;
-        const y = baseline - barHeight;
-        const classes = [
-          'ai-revenue-chart__bar',
-          bar.inProgress ? 'is-in-progress' : '',
-          bar.selected ? 'is-selected' : '',
-          bar.estimate ? 'is-estimate' : ''
-        ].filter(Boolean).join(' ');
-        const countLabel = bar.count === null ? 'transaction count unavailable for estimate' : `${bar.count} ${bar.count === 1 ? 'transaction' : 'transactions'}`;
-        return <rect
-          key={bar.key}
-          className={classes}
-          x={x}
-          y={y}
-          width={barWidth}
-          height={barHeight}
-          rx="2"
-          tabIndex="0"
-        >
-          <title>{`${bar.label}: ${(bar.count === 0 ? 'No recorded transactions; completeness unknown' : peso.format(bar.value))} · ${countLabel}${bar.inProgress ? ' · in progress' : ''}`}</title>
-        </rect>;
-      })}
-    </svg>
-    <div className="ai-revenue-chart__labels" style={{ minWidth: `${width}px` }}>
-      {chartBars.map((bar) => <span className={`${bar.inProgress ? 'is-in-progress' : ''}${bar.estimate ? ' is-estimate' : ''}`} key={bar.key}>{bar.inProgress ? `${bar.label} · in progress` : bar.label}</span>)}
-    </div>
-  </div>;
+  return <RevenueTrendChart
+    title="Quarterly recorded revenue · all-records history"
+    series={series}
+    unit="quarterly"
+    forecast={estimate}
+    currentKey={currentKey}
+    selectedKey={selectedKey}
+  />;
 }
 
 function HorizontalBars({ items }) {
@@ -257,11 +222,16 @@ function insightLabel(source, cached) {
   return label + (cached === true ? ' · Cached' : cached === false ? ' · Fresh' : '');
 }
 
-function AskRevenueAIPanel({ onActivityChange, selectedQuarter, revenueScope }) {
+export function AskRevenueAIPanel({ onActivityChange, selectedQuarter, revenueScope, isDialog = false, isModal = true, onClose }) {
+  const instanceId = useId();
+  const titleId = `ai-revenue-ai-title-${instanceId}`;
+  const questionId = `ai-revenue-question-${instanceId}`;
   const suggestions = [
     'Why did revenue change last quarter?',
     'What are the biggest revenue risks?',
-    'How concentrated is revenue among contributors?'
+    'How concentrated is revenue among contributors?',
+    'Which products contributed most of recorded revenue?',
+    'How much recorded revenue came from services and labor?'
   ];
   const [question, setQuestion] = useState('');
   const [answerLabel, setAnswerLabel] = useState('');
@@ -317,10 +287,22 @@ function AskRevenueAIPanel({ onActivityChange, selectedQuarter, revenueScope }) 
     }
   };
 
-  return <section className="ai-revenue-modal ai-revenue-ai-panel" aria-labelledby="ai-revenue-ai-title">
-    <p className="ai-revenue-modal__eyebrow">Revenue analysis</p>
-    <h2 id="ai-revenue-ai-title">Ask AI</h2>
-    <p className="ai-revenue-modal__detail">Concentration scope: {revenueScope === 'selectedQuarter' ? selectedQuarter?.replace('-', ' ') : 'All records'}. Trend and forecast use all-records history.</p>
+  return <section
+    className="ai-revenue-modal ai-revenue-ai-panel"
+    id={isDialog ? 'admin-dashboard-ask-ai-dialog' : undefined}
+    role={isDialog ? 'dialog' : undefined}
+    aria-modal={isDialog ? String(isModal) : undefined}
+    aria-labelledby={titleId}
+  >
+    <header className="ai-revenue-ai-panel__header">
+      <div>
+        <p className="ai-revenue-modal__eyebrow">Revenue analysis</p>
+        <h2 id={titleId}>Ask AI</h2>
+      </div>
+      {onClose && <button type="button" className="ai-revenue-modal__close" aria-label="Close Ask AI" onClick={onClose}>×</button>}
+    </header>
+    <div className="ai-revenue-ai-panel__body">
+    <p className="ai-revenue-modal__detail">Concentration scope: {revenueScope === 'selectedQuarter' ? selectedQuarter?.replace('-', ' ') : 'All records'}. Completeness is not verified. Trends and forecasts use all-records history; AI responses are interpretations, not confirmed accounting records.</p>
     <div className="ai-revenue-ai-suggestions" aria-label="Suggested questions">
       {suggestions.map((suggestion) => <button
         type="button"
@@ -335,14 +317,14 @@ function AskRevenueAIPanel({ onActivityChange, selectedQuarter, revenueScope }) 
     </div>
     <form onSubmit={submitForm}>
       <div className="ai-revenue-thresholds">
-        <label htmlFor="ai-revenue-question">Your question
+        <label htmlFor={questionId}>Your question
           <textarea
-            id="ai-revenue-question"
+            id={questionId}
             className="ai-revenue-ai-question"
             value={question}
             maxLength={500}
             rows={3}
-            placeholder="Ask about revenue trends, risk, or concentration..."
+            placeholder="Ask about recorded sales, revenue, products, services, or concentration risk..."
             onChange={(event) => {
               const textarea = event.currentTarget;
               setQuestion(textarea.value);
@@ -387,11 +369,12 @@ function AskRevenueAIPanel({ onActivityChange, selectedQuarter, revenueScope }) 
           dateStyle: 'medium',
           timeStyle: 'short',
           timeZone: 'Asia/Manila'
-        }).format(new Date(answerTimestamp))}. Check important figures in the Revenue analysis cards.</span>
+        }).format(new Date(answerTimestamp))}. AI-generated interpretation; verify figures against recorded revenue reports.</span>
         <button type="button" onClick={copyAnswer}>Copy answer</button>
         {copyMessage && <small role="status">{copyMessage}</small>}
       </footer>
     </div>}
+    </div>
   </section>;
 }
 
@@ -857,10 +840,10 @@ function AIRevenueAnalysis({ dashboardData }) {
       <p className="ai-revenue-overall-risk__why">{overallRiskWhy}</p>
       <ContributorList key={revenueScope + ':' + selectedQuarterKey} concentration={analysis.concentration} />
       {contributorCoverage && <p className="ai-revenue-overall-risk__why">By known contributor · {contributorCoverage}</p>}
-      {concentration?.salesMix && <details className="ai-revenue-breakdown">
-        <summary>Product mix and data coverage</summary>
+      {concentration?.salesMix && <section className="ai-revenue-breakdown" aria-labelledby="ai-revenue-product-mix-title">
+        <h3 id="ai-revenue-product-mix-title">Product mix and data coverage</h3>
         <ProductRevenueSummary concentration={concentration} />
-      </details>}
+      </section>}
     </div>
 
     {analysis.quarters.length > 0 && (
@@ -900,14 +883,14 @@ function AIRevenueAnalysis({ dashboardData }) {
             <div className="ai-revenue-summary">
               <ScopedRevenueFigures concentration={analysis.concentration} qoq={qoq} yoy={yoy} />
               {analysis.quarters.length === 0 ? <p className="ai-revenue-empty" role="status">No quarterly revenue data is available yet.</p> : <div className="ai-revenue-summary__chart">
-                <QuarterlyBarChart
+                <QuarterlyRevenueLineChart
                   quarters={quarters}
                   estimate={chartEstimate}
                   selectedKey={`${current.year}-Q${current.quarter}`}
                   currentKey={currentQuarterKey}
                 />
                 {chartEstimate
-                  ? <><p className="ai-revenue-estimate-note">{chartEstimate.targetLabel}: {peso.format(chartEstimate.expected)} · likely {peso.format(chartEstimate.low)} to {peso.format(chartEstimate.high)}</p><div className="ai-revenue-estimate-legend"><span><i className="is-actual" />Actual</span><span><i className="is-estimate" />Forecast</span><span>Current quarter is marked in progress</span></div></>
+                  ? <p className="ai-revenue-estimate-note">{chartEstimate.targetLabel}: {peso.format(chartEstimate.expected)} · likely {peso.format(chartEstimate.low)} to {peso.format(chartEstimate.high)} · Forecast is not recorded revenue.</p>
                   : <p className="ai-revenue-estimate-note">Estimate needs at least {riskThresholds.minimumCompletedQuarters} quarters of data. {analysis.quarters.length} available.</p>}
               </div>}
             </div>
@@ -1040,7 +1023,7 @@ function AIRevenueAnalysis({ dashboardData }) {
         <div className="ai-revenue-modal__body">
           <strong className="ai-revenue-modal__headline">{modalId === 'estimate' ? estimate ? `${peso.format(estimate.expected)} estimate for ${estimate.target}` : 'Limited history' : `${peso.format(current.revenue)} revenue`}</strong>
           <p className="ai-revenue-modal__detail">{modalId === 'estimate' ? estimate ? `Likely range: ${peso.format(estimate.low)} to ${peso.format(estimate.high)}.` : `At least ${riskThresholds.minimumCompletedQuarters} quarters are needed for an estimate.` : `QoQ change: ${signedPercent(qoq)} · YoY change: ${signedPercent(yoy)}`}</p>
-          <QuarterlyBarChart quarters={quarters.slice(0, selectedIndex + 1)} estimate={estimate} selectedKey={`${current.year}-Q${current.quarter}`} currentKey={currentQuarterKey} />
+          <QuarterlyRevenueLineChart quarters={quarters.slice(0, selectedIndex + 1)} estimate={estimate} selectedKey={`${current.year}-Q${current.quarter}`} currentKey={currentQuarterKey} />
           <div className="ai-revenue-callout is-normal">Estimate is a simple planning aid based on average observed quarter-over-quarter growth, not a target.</div>
           {renderCardInsight(modalId === 'estimate' ? 'forecast' : 'trend')}
         </div>

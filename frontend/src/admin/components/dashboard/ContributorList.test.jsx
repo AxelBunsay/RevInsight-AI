@@ -14,14 +14,15 @@ it('shows identified products without a category and uses all eligible revenue f
 });
 
 
-it('provides a collapsible contributor search with a type filter and clear action', () => {
+it('provides a directly visible contributor search with a type filter and clear action', () => {
   const html = renderToStaticMarkup(<ContributorList concentration={{
     totalRevenue: 800,
     salesMix: { products: [{ name: 'Engine Oil', revenue: 250 }] },
     contributors: [{ name: 'Oil change', revenue: 150, contributorType: 'Labor service' }]
   }} />);
-  expect(html).toContain('<details');
-  expect(html).toContain('Search and filter contributors');
+  expect(html).toContain('<section class="ai-revenue-contributors"');
+  expect(html).toContain('Revenue contributors');
+  expect(html).not.toContain('Search and filter contributors');
   expect(html).toContain('type="search"');
   expect(html).toContain('Search by product or service');
   expect(html).toContain('Contributor type');

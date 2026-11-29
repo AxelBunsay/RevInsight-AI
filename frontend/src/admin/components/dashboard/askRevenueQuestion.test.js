@@ -57,4 +57,43 @@ describe('Ask AI question submission', () => {
     expect(inFlightRef.current).toBe(false);
     expect(callbacks.setChart).toHaveBeenCalledWith({ type: 'quarterly_trend' });
   });
+
+  it('surfaces API errors and resets the loading state for retry', async () => {
+    const inFlightRef = { current: false };
+    const setIsLoading = vi.fn();
+    const setError = vi.fn();
+    const result = await askRevenueQuestion({
+      question: 'How did recorded revenue change?',
+      inFlightRef,
+      request: vi.fn().mockRejectedValue(new Error('Gemini is temporarily unavailable.')),
+      setIsLoading,
+      setAnswer: vi.fn(),
+      setChart: vi.fn(),
+      setTimestamp: vi.fn(),
+      setError
+    });
+
+    expect(result).toBe(false);
+    expect(setError).toHaveBeenCalledWith('Gemini is temporarily unavailable.');
+    expect(setIsLoading).toHaveBeenNthCalledWith(1, true);
+    expect(setIsLoading).toHaveBeenLastCalledWith(false);
+    expect(inFlightRef.current).toBe(false);
+  });
+
+  it('treats an empty AI response as an error instead of displaying invented content', async () => {
+    const setError = vi.fn();
+    const result = await askRevenueQuestion({
+      question: 'Summarize quarterly sales.',
+      inFlightRef: { current: false },
+      request: vi.fn().mockResolvedValue({ answer: '  ' }),
+      setIsLoading: vi.fn(),
+      setAnswer: vi.fn(),
+      setChart: vi.fn(),
+      setTimestamp: vi.fn(),
+      setError
+    });
+
+    expect(result).toBe(false);
+    expect(setError).toHaveBeenCalledWith('The AI returned an empty answer. Please try again.');
+  });
 });
