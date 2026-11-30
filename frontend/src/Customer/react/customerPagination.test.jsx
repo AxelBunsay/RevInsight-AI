@@ -108,7 +108,7 @@ describe('customer pagination', () => {
     expect(servicesSource.indexOf('className="service-card-grid" ref={servicesListRef}'))
       .toBeLessThan(servicesSource.indexOf('label="Services"'));
     expect(purchasesSource.indexOf('records={pageRecords}'))
-      .toBeLessThan(purchasesSource.indexOf('label="Purchases and bookings"'));
+      .toBeLessThan(purchasesSource.indexOf('label="Purchases and service requests"'));
   });
 
   it('aligns the bar responsively and scrolls page changes with reduced-motion support', () => {

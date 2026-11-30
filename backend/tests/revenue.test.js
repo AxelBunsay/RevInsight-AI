@@ -46,6 +46,8 @@ const fixtures = {
     completedAt: new Date('2026-02-15T04:00:00.000Z'),
     estimatedPrice: 200,
     laborFee: 70,
+    status: 'completed',
+    paymentStatus: 'Confirmed',
     serviceType: 'Brake service'
   }],
   productCategories: { 'product-brake': 'Parts' }
@@ -136,7 +138,13 @@ describe('shared revenue helpers', () => {
       status: 'Completed',
       code: { $exists: true }
     });
-    expect(pipelines.services[0].$match).toMatchObject({ status: 'completed' });
+    expect(pipelines.services[0].$match).toMatchObject({
+      status: 'completed',
+      $or: [
+        { paymentStatus: { $in: ['Confirmed', 'Paid at shop'] } },
+        { quoteCheckout: 'pay-at-shop' }
+      ]
+    });
     expect(pipelines.services[1].$project).toHaveProperty('revenue', '$estimatedPrice');
   });
 

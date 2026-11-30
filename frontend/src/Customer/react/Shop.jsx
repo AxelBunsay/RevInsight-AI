@@ -5,7 +5,7 @@ import { useCustomerPrototype } from './useCustomerPrototype';
 import { api } from '../../services/api';
 import ShopProductCard from './ShopProductCard';
 import ProductDetailModal from './ProductDetailModal';
-import { getProductModalId, getProductModalSearch, removeProductModalSearch } from './productDetailHelpers';
+import { getProductAvailability, getProductModalId, getProductModalSearch, getVariantAvailability, removeProductModalSearch } from './productDetailHelpers';
 import { clearCustomerAuthAction, readCustomerAuthAction } from './customerAuthAction';
 import CustomerPagination from './CustomerPagination.jsx';
 import { CUSTOMER_PAGE_SIZES, getCustomerPageItems } from './customerPagination';
@@ -21,10 +21,7 @@ const readShopViewState = () => {
     return null;
   }
 };
-const variantAvailable = (variant) => Math.max(
-  0,
-  Number(variant.available ?? (Number(variant.stock || 0) - Number(variant.reservedQty || 0)))
-);
+const variantAvailable = getVariantAvailability;
 
 const categoryIcon = (category = '') => {
   const normalized = category.toLowerCase();
@@ -115,10 +112,7 @@ export default function Shop() {
     ]);
 
     if (productsResult.status === 'fulfilled') {
-      setProducts(productsResult.value.map((product) => ({
-        ...product,
-        quantity: Math.max(0, Number(product.quantity || 0) - Number(product.reservedQty || 0))
-      })));
+      setProducts(productsResult.value);
     } else {
       setError(productsResult.reason.message || 'We could not load products right now.');
     }
@@ -175,7 +169,7 @@ export default function Shop() {
       }
       const available = variant
         ? variantAvailable(variant)
-        : Math.max(0, Number(product.quantity || 0) - Number(product.reservedQty || 0));
+        : getProductAvailability(product).availableQuantity;
       if (available < action.quantity) {
         setResumeError('This item is no longer available in the requested quantity. Please choose another item or quantity.');
         return;
@@ -306,7 +300,8 @@ export default function Shop() {
             ? <div className="product-grid" ref={productsListRef}>
               {pageProducts.map((product) => {
                 const variants = product.variants || [];
-                const availableStock = Math.max(0, Number(product.quantity || 0));
+                const availability = getProductAvailability(product);
+                const availableStock = availability.availableQuantity;
                 const availableVariants = variants.filter((variant) => variantAvailable(variant) > 0);
                 const lowestPrice = variants.length
                   ? Math.min(...(availableVariants.length ? availableVariants : variants).map((variant) => Number(variant.price)))
@@ -315,9 +310,6 @@ export default function Shop() {
                 const downPayment = Number.isFinite(downPaymentPercent)
                   ? Math.round((displayedPrice * downPaymentPercent / 100 + Number.EPSILON) * 100) / 100
                   : null;
-                const isOutOfStock = variants.length
-                  ? availableVariants.length === 0
-                  : availableStock === 0;
                 return <ShopProductCard
                   key={product._id}
                   to={{
@@ -331,7 +323,8 @@ export default function Shop() {
                   price={displayedPrice}
                   downPayment={downPayment === null || isSettingsLoading ? null : downPayment}
                   downPaymentPercent={downPaymentPercent}
-                  isOutOfStock={isOutOfStock}
+                  availabilityStatus={availability.availabilityStatus}
+                  isOutOfStock={availability.availabilityStatus === 'out-of-stock'}
                   onOpen={saveShopView}
                 />;
               })}

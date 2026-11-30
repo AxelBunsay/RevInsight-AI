@@ -1,11 +1,13 @@
 const { getManilaDateParts } = require('./revenue');
 const { randomUUID } = require('crypto');
 const AdminAudit = require('../models/adminAudit');
-const fields = ['status', 'paymentStatus', 'mechanic', 'mechanicId', 'scheduledDate', 'assignmentVersion', 'amountPaid', 'balanceDue', 'totalPrice', 'refundDecision', 'completedAt', 'reviewVersion', 'confirmedZeroSales', 'createdAt'];
+const fields = ['status', 'paymentStatus', 'mechanic', 'mechanicId', 'scheduledDate', 'assignmentVersion', 'amountPaid', 'balanceDue', 'totalPrice', 'refundDecision', 'completedAt', 'reviewVersion', 'confirmedZeroSales', 'createdAt', 'materialVersion', 'usedMaterials'];
 function auditSnapshot(record) {
   return Object.fromEntries(fields.map(key => {
     const value = record?.[key];
-    return [key, value == null ? null : value instanceof Date ? value.toISOString() : typeof value === 'object' ? String(value._id || value) : value];
+    return [key, value == null ? null : value instanceof Date ? value.toISOString()
+      : Array.isArray(value) ? JSON.stringify(value.map(item => item?.toObject ? item.toObject() : item))
+        : typeof value === 'object' ? String(value._id || value) : value];
   }));
 }
 function redactAuditReason(reason) {

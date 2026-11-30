@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { adminApi as api } from "../services/adminApi";
 import { AdminDialog, AdminPageFrame } from "./ManagementPageComponents";
+import ServiceMaterialsPanel from "../../components/ServiceMaterialsPanel";
 
 function ServiceRequests() {
   const location = useLocation();
@@ -26,7 +27,8 @@ function ServiceRequests() {
   const loadRequests = () =>
     Promise.all([api.getAdminServiceRequests(), api.getMechanics(), api.getMechanicScheduleEntries()]).then(
       ([requestResponse, mechanicResponse, scheduleResponse]) => {
-        setRequests((requestResponse.requests || []).sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt)));
+        setRequests((requestResponse.requests || []).sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt)
+          || String(a._id).localeCompare(String(b._id))));
         setScheduleEntries(scheduleResponse.entries || []);
         setMechanics(
           (mechanicResponse.mechanics || mechanicResponse.data || []).filter(
@@ -127,6 +129,12 @@ function ServiceRequests() {
     }
   };
 
+  const updateServiceMaterials = (requestId, updatedRequest) => {
+    setRequests((current) => current.map((request) => request._id === requestId
+      ? { ...request, ...updatedRequest, user: request.user, mechanic: request.mechanic }
+      : request));
+  };
+
   const updateStatus = async (request, status, details = {}) => {
     const requiresRefund = ["cancelled", "declined"].includes(status)
       && ["Confirmed", "Paid at shop"].includes(request.paymentStatus);
@@ -148,7 +156,7 @@ function ServiceRequests() {
       await loadRequests();
       return true;
     } catch (saveError) {
-      setError(saveError.message || "Failed to update booking status");
+      setError(saveError.message || "Failed to update service request status");
       return false;
     } finally {
       setSavingId("");
@@ -163,7 +171,7 @@ function ServiceRequests() {
       else await api.markServicePaidAtShop(request._id);
       await loadRequests();
     } catch (saveError) {
-      setError(saveError.message || "Failed to update booking payment");
+      setError(saveError.message || "Failed to update service request payment");
     } finally {
       setSavingId("");
     }
@@ -198,7 +206,7 @@ function ServiceRequests() {
           )}
           <div className="mechanics-header">
             <h2>Service queue</h2>
-            <label>Show requests <select value={queueView} onChange={e => setQueueView(e.target.value)}><option value="waiting">Waiting</option><option value="in-progress">In progress</option><option value="completed">Completed</option><option value="cancelled">Canceled</option></select></label>
+            <label>Show requests <select value={queueView} onChange={e => setQueueView(e.target.value)}><option value="waiting">Waiting / assigned</option><option value="in-progress">In progress</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></select></label>
           </div>
           {isLoading ? (
             <p>Loading service requests...</p>
@@ -209,6 +217,7 @@ function ServiceRequests() {
               <article className="mechanic-card" id={`service-request-${request._id}`} key={request._id}>
                 <div className="mechanic-header-row">
                   <div>
+                    <small>Service reference: {request.code || `SRV-${String(request._id).slice(-6).toUpperCase()}`}</small>
                     <div className="mechanic-name">
                       {request.serviceType.replaceAll("-", " ")}
                     </div>
@@ -223,8 +232,8 @@ function ServiceRequests() {
                     <p>{request.description}</p>
                     <small>
                       {request.scheduledDate
-                        ? `Scheduled ${new Date(request.scheduledDate).toLocaleDateString("en-PH")}`
-                        : "Service queue"}{" "}
+                        ? `Legacy requested schedule ${new Intl.DateTimeFormat("en-PH", { dateStyle: "medium", timeZone: "Asia/Manila" }).format(new Date(request.scheduledDate))} · not guaranteed`
+                        : "Service queue · FIFO by request time"}{" "}
                       · Customer price: ₱
                       {Number(request.estimatedPrice || 0).toLocaleString(
                         "en-PH",
@@ -241,10 +250,18 @@ function ServiceRequests() {
                     {request.scheduleChange?.status === 'pending' && <p className="service-attendance-warning" role="status">Reschedule offer is pending customer confirmation.</p>}
                   </div>
                   <span className={`status-badge status-${request.status}`}>
-                    {request.status === 'pending' ? 'Waiting' : request.status.replaceAll("-", " ")}
+                    {request.status === 'pending' ? 'Waiting in queue' : request.status === 'assigned' ? 'Assigned to mechanic' : request.status.replaceAll("-", " ")}
                   </span>
                 </div>
                 <button type="button" className="btn-small" onClick={() => setHistoryRequestId(request._id)}>View change history</button>
+                <ServiceMaterialsPanel
+                  key={`${request._id}:${JSON.stringify(request.usedMaterials || [])}`}
+                  serviceRequest={request}
+                  editable={['in-progress', 'completed', 'cancelled'].includes(request.status)}
+                  loadInventory={api.getServiceMaterialInventory}
+                  saveMaterials={api.saveServiceMaterials}
+                  onSaved={(updatedRequest) => updateServiceMaterials(request._id, updatedRequest)}
+                />
                 <div className="mechanic-actions">
                   <select
                     aria-label={`Assign mechanic for ${request.serviceType}`}
@@ -336,7 +353,7 @@ function ServiceRequests() {
       </AdminDialog>}
       {transitionDraft && (
         <AdminDialog
-          title={transitionDraft.status === "declined" ? "Decline service booking" : "Cancel service booking"}
+          title={transitionDraft.status === "declined" ? "Decline service request" : "Cancel service request"}
           onClose={() => setTransitionDraft(null)}
           footer={<div className="admin-dialog-actions">
             <button className="btn-small" type="button" onClick={() => setTransitionDraft(null)}>Cancel</button>

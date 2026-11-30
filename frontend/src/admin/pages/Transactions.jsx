@@ -108,10 +108,10 @@ function formatServiceRequestRecord(request) {
   const paymentSummary = getServicePaymentSummary(request);
   const quotePrice = Number(request.quotedPrice || 0);
   const quoteStatusLabels = {
-    quote_requested: 'Awaiting quote',
-    quoted: `Quoted PHP ${quotePrice.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+    quote_requested: 'Awaiting quotation',
+    quoted: `Awaiting customer approval · PHP ${quotePrice.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
     accepted: getServiceBookingStatus(request),
-    rejected: 'Rejected by customer',
+    rejected: 'Quotation rejected',
     declined: 'Declined by mechanic',
     cancelled: 'Cancelled'
   };
@@ -128,7 +128,7 @@ function formatServiceRequestRecord(request) {
     date: request.scheduledDate
       ? new Date(request.scheduledDate).toLocaleDateString("en-PH")
       : new Date(request.createdAt).toLocaleDateString("en-PH"),
-    items: formatServiceName(request.serviceType || "Service booking", request.units, request.unitLabel),
+    items: formatServiceName(request.serviceType || "Service request", request.units, request.unitLabel),
     amount: totalAmount,
     totalAmount,
     estimatedPrice: request.quotedPrice == null ? request.estimatedPrice : quotePrice,
@@ -475,7 +475,7 @@ function Transactions() {
         {!transaction.walkInId && (!transaction.queueKey || transaction.paymentStatus === "Confirmed" || transaction.paymentMethod === "Cash") && ["Payment Pending", "Confirmed"].includes(transaction.paymentStatus) && transaction.balance > 0 && (
           <button className="btn-small btn-edit" type="button" disabled={markingPaidAtShopId === transaction._id} onClick={() => markServicePaidAtShop(transaction)}>{markingPaidAtShopId === transaction._id ? "Saving..." : transaction.queueKey && transaction.paymentMethod === 'Cash' && transaction.paymentStatus === 'Payment Pending' ? 'Record cash deposit received - ' + formatMoney(transaction.downPaymentAmount) : transaction.paid > 0 ? "Mark balance paid at shop" : "Mark paid at shop"}</button>
         )}
-        <button className="btn-small btn-delete" type="button" onClick={() => beginReservationAction(transaction, "cancel-service")}>Cancel booking</button>
+        <button className="btn-small btn-delete" type="button" onClick={() => beginReservationAction(transaction, "cancel-service")}>Cancel service request</button>
         {["assigned", "confirmed"].includes(transaction.bookingStatus) && (
           <button className="btn-small btn-delete" type="button" onClick={() => beginReservationAction(transaction, "decline-service")}>Decline</button>
         )}
@@ -563,7 +563,7 @@ function Transactions() {
       }
       setReservationAction(null);
       setRefreshKey((key) => key + 1);
-      setSettingsToast(action === "confirm" ? (transaction.isServiceRequest ? "Service payment confirmed." : "Down payment confirmed.") : action === "complete" ? "Pickup completed." : action === "reject" ? "Payment rejected." : action === "refund" ? "Refund decision recorded." : action === "cancel-service" || action === "decline-service" ? "Service booking updated." : "Reservation cancelled.");
+      setSettingsToast(action === "confirm" ? (transaction.isServiceRequest ? "Service payment confirmed." : "Down payment confirmed.") : action === "complete" ? "Pickup completed." : action === "reject" ? "Payment rejected." : action === "refund" ? "Refund decision recorded." : action === "cancel-service" || action === "decline-service" ? "Service request updated." : "Reservation cancelled.");
     } catch (actionError) {
       setReservationActionError(actionError.message || "Reservation action could not be completed.");
     } finally {
@@ -1054,7 +1054,7 @@ function Transactions() {
                           {!transaction.walkInId && (!transaction.queueKey || transaction.paymentStatus === "Confirmed" || transaction.paymentMethod === "Cash") && ["Payment Pending", "Confirmed"].includes(transaction.paymentStatus) && transaction.balance > 0 && (
                             <button className="btn-small btn-edit" type="button" disabled={markingPaidAtShopId === transaction._id} onClick={() => markServicePaidAtShop(transaction)}>{markingPaidAtShopId === transaction._id ? "Saving..." : transaction.queueKey && transaction.paymentMethod === 'Cash' && transaction.paymentStatus === 'Payment Pending' ? 'Record cash deposit received - ' + formatMoney(transaction.downPaymentAmount) : transaction.paid > 0 ? "Mark balance paid at shop" : "Mark paid at shop"}</button>
                           )}
-                          <button className="btn-small btn-delete" type="button" onClick={() => beginReservationAction(transaction, "cancel-service")}>Cancel booking</button>
+                          <button className="btn-small btn-delete" type="button" onClick={() => beginReservationAction(transaction, "cancel-service")}>Cancel service request</button>
                           {["assigned", "confirmed"].includes(transaction.bookingStatus) && (
                             <button className="btn-small btn-delete" type="button" onClick={() => beginReservationAction(transaction, "decline-service")}>Decline</button>
                           )}
@@ -1257,7 +1257,7 @@ function Transactions() {
       )}
       {reservationAction && (
         <AdminDialog
-          title={reservationAction.action === "review" ? "Review payment" : reservationAction.action === "complete" ? "Complete pickup" : reservationAction.action === "refund" ? "Record refund decision" : reservationAction.action === "cancel-service" ? "Cancel service booking" : reservationAction.action === "decline-service" ? "Decline service booking" : "Cancel reservation"}
+          title={reservationAction.action === "review" ? "Review payment" : reservationAction.action === "complete" ? "Complete pickup" : reservationAction.action === "refund" ? "Record refund decision" : reservationAction.action === "cancel-service" ? "Cancel service request" : reservationAction.action === "decline-service" ? "Decline service request" : "Cancel reservation"}
           onClose={() => {
             if (!isPerformingReservationAction) {
               setReservationAction(null);
@@ -1285,7 +1285,7 @@ function Transactions() {
               <button className="btn-small btn-delete" type="submit" form="reservation-action-form" disabled={isPerformingReservationAction || (reservationAction.transaction.amountPaid > 0 && (reservationAction.transaction.status === "Reserved" || !reservationAction.transaction.refundDecision) && !refundDecision)}>{isPerformingReservationAction ? "Cancelling..." : "Cancel reservation"}</button>
             </>}
             {["cancel-service", "decline-service"].includes(reservationAction.action) && <>
-              <button className="btn-small" type="button" onClick={() => setReservationAction(null)}>Keep booking</button>
+              <button className="btn-small" type="button" onClick={() => setReservationAction(null)}>Keep service request</button>
               <button className="btn-small btn-delete" type="submit" form="reservation-action-form" disabled={isPerformingReservationAction
                 || (reservationAction.transaction.paid > 0 && ["Confirmed", "Paid at shop"].includes(reservationAction.transaction.paymentStatus) && !refundDecision)
                 || (reservationAction.transaction.bookingStatus === "in-progress" && reservationAction.action === "cancel-service" && actionReason.trim().length < 3)}>
@@ -1298,7 +1298,7 @@ function Transactions() {
           <form id="reservation-action-form"  className="admin-dialog-form reservation-transaction-action" onSubmit={(event) => performReservationAction(event, rejectingPayment ? "reject" : undefined)}>
             {reservationActionError && <p className="admin-dialog-error" role="alert">{reservationActionError}</p>}
             <p><strong>Customer:</strong> {reservationAction.transaction.customer}</p>
-            <p><strong>{reservationAction.transaction.isServiceRequest ? "Booking" : "Reservation"}:</strong> {reservationAction.transaction.code || reservationAction.transaction.id}</p>
+            <p><strong>{reservationAction.transaction.isServiceRequest ? "Service reference" : "Reservation"}:</strong> {reservationAction.transaction.code || reservationAction.transaction.id}</p>
             <p><strong>{reservationAction.transaction.isServiceRequest ? "Service:" : "Items:"}</strong> {reservationAction.transaction.items}</p>
             {reservationAction.action === "review" && (
               <>
@@ -1466,7 +1466,7 @@ function Transactions() {
                 {selectedTransaction.balance > 0 && <p><strong>At service completion:</strong> Collect balance of {formatMoney(selectedTransaction.balance)} at the shop.</p>}
                 <p><strong>Payment reference:</strong> {selectedTransaction.paymentReference || "Not provided"}</p>
                 <p><strong>Payment status:</strong> {selectedTransaction.paymentStatus || "Payment Pending"}</p>
-                {selectedTransaction.bookingStatus && <p><strong>Booking status:</strong> {selectedTransaction.bookingStatus}</p>}
+                {selectedTransaction.bookingStatus && <p><strong>{selectedTransaction.isServiceRequest ? "Service status" : "Booking status"}:</strong> {selectedTransaction.bookingStatus}</p>}
                 <p><strong>Mechanic:</strong> {selectedTransaction.mechanic || "Unassigned"}</p>
               </>
             )}

@@ -91,7 +91,10 @@ export function ProductRevenueSummary({ concentration }) {
     <p>Known product breakdown · {known}</p>
     {mix.products.length > 0 && <p>Leading product · {mix.products[0].name} · Top one {mix.topOneShare}% · Top three {mix.topThreeShare}% · HHI {mix.hhi} of identified product sales</p>}
     {mix.manualWithoutProductBreakdown > 0 && mix.knownProductRevenue > 0 && <p>Historical manual item sales · {recordedPeso.format(mix.manualWithoutProductBreakdown)} · Product breakdown unavailable</p>}
-    {mix.serviceRevenue > 0 && <p>Recorded services · {recordedPeso.format(mix.serviceRevenue)}</p>}
+    {mix.serviceRevenue > 0 && <>
+      <p>Completed services · {recordedPeso.format(mix.serviceRevenue)}</p>
+      <small>Includes shop-provided-parts and labor-only service requests. Labor fees are included in each service total; pending queue requests are excluded.</small>
+    </>}
     {mix.mixedRevenue > 0 && <p>Mixed sales without an item and service split · {recordedPeso.format(mix.mixedRevenue)}</p>}
     {mix.unclassifiedRevenue > 0 && <p>Unclassified revenue type · {recordedPeso.format(mix.unclassifiedRevenue)}</p>}
     {mix.serviceNotice && <p>{mix.serviceNotice}</p>}

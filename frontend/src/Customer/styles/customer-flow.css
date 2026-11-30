@@ -145,6 +145,10 @@
   color: #a5372c;
 }
 
+.customer-stock.is-reserved {
+  color: #9b6600;
+}
+
 .service-book-link {
   display: inline-flex;
   align-items: center;

@@ -4,6 +4,7 @@ const serviceRequestController = require('../controllers/serviceRequestControlle
 const { authorizeRoles } = require('../middleware/authorize');
 const paymentUpload = require('../middleware/paymentUpload');
 const mechanicSchedule = require('../controllers/mechanicScheduleController');
+const serviceMaterialController = require('../controllers/serviceMaterialController');
 
 // User gets their own service requests
 router.get('/my', authorizeRoles('customer'), serviceRequestController.getUserServiceRequests);
@@ -34,6 +35,9 @@ router.post('/:id/attendance/:action', authorizeRoles('mechanic', 'admin'), mech
 router.post('/:id/schedule/respond', authorizeRoles('customer'), mechanicSchedule.respondToScheduleChange);
 router.post('/:id/schedule/propose', authorizeRoles('admin'), serviceRequestController.proposeServiceReschedule);
 router.get('/:id/replacements', authorizeRoles('admin'), serviceRequestController.getReplacementMechanics);
+router.get('/materials/inventory', authorizeRoles('admin', 'mechanic'), serviceMaterialController.getInventoryMaterials);
+router.put('/:id/materials', authorizeRoles('admin', 'mechanic'), serviceMaterialController.saveServiceMaterials);
+router.get('/:id/materials/movements', authorizeRoles('admin', 'mechanic'), serviceMaterialController.getServiceMaterialMovements);
 // Mechanic gets their assigned jobs
 router.get('/mechanic/quotes', authorizeRoles('mechanic'), serviceRequestController.getMechanicQuoteRequests);
 router.post('/:id/quote', authorizeRoles('mechanic'), serviceRequestController.submitMechanicQuote);

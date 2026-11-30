@@ -6,6 +6,7 @@ const Product = require('../models/product');
 const Review = require('../models/revenueMonthReview');
 const Audit = require('../models/adminAudit');
 const { buildRevenuePipelines, getManilaDateParts, normalizeRevenueSources, REVENUE_TIMEZONE } = require('../utils/revenue');
+const { isEligibleCompletedService } = require('../utils/serviceRevenueEligibility');
 const { revenueTransactionKey } = require('../utils/revenueCoverage');
 const { resolveRevenueScope } = require('../utils/revenueScope');
 
@@ -23,19 +24,22 @@ async function loadReviewRecords(session = null) {
   const sources = await Promise.all([
     Order.find(pipelines.orders[0].$match).select('_id walkInId status createdAt totalPrice totalAmount items').session(session).lean(),
     Reservation.find({status:pipelines.reservations[0].$match.status}).select('_id code status completedAt total items').session(session).lean(),
-    ServiceRequest.find(pipelines.services[0].$match).select('_id walkInId status completedAt estimatedPrice serviceType serviceCategory quoteStatus quotedPrice').session(session).lean()
+    ServiceRequest.find({ status: 'completed' }).select('_id walkInId status completedAt estimatedPrice paymentStatus quoteCheckout serviceType serviceCategory quoteStatus quotedPrice').session(session).lean()
   ]);
   const ids = sources.slice(0,2).flatMap(rows => rows.flatMap(row => (Array.isArray(row.items) ? row.items : []).map(item => item?.productId).filter(Boolean)));
   const products = ids.length ? await Product.find({ _id: { $in: ids } }).select('_id category').session(session).lean() : [];
   const categories = Object.fromEntries(products.map(row => [String(row._id), row.category]));
   const records = sources.flatMap((rows,index) => rows.map(row => {
     const source = ['order','reservation','service'][index];
-    const eligible = source !== 'reservation' || Object.prototype.hasOwnProperty.call(row,'code');
+    const eligible = source === 'service'
+      ? isEligibleCompletedService(row)
+      : source !== 'reservation' || Object.prototype.hasOwnProperty.call(row,'code');
     const date = source === 'order' ? row.createdAt : row.completedAt;
     const dateParts = date != null ? getManilaDateParts(date) : null;
     const amount = source === 'order' ? row.totalPrice ?? row.totalAmount : source === 'reservation' ? row.total : row.estimatedPrice;
     const flags = [];
     if (source === 'reservation' && !String(row.code || '').trim()) flags.push(flag('missing_reservation_code', 'A completed reservation is missing its required reservation code.'));
+    if (source === 'service' && !eligible) flags.push(flag('ineligible_service_payment', 'A completed service lacks confirmed payment or the established pay-at-shop checkout exception; it is excluded from recorded revenue.'));
 
     if (!dateParts) flags.push(flag('missing_revenue_date', 'A completed revenue record has a missing or invalid ' + (source === 'order' ? 'createdAt' : 'completedAt') + '; its month cannot be established.'));
     if (!numeric(amount) || Number(amount) < 0) flags.push(flag('invalid_revenue_amount', 'Required revenue amount is missing, invalid or negative.'));
@@ -71,7 +75,12 @@ async function loadReviewRecords(session = null) {
     return { row, source, eligible, dateLabel: dateParts?.dateLabel || null, snapshot, flags };
   }));
   // The same normalizer produces the dashboard's eligible revenue line items.
-  const entries = normalizeRevenueSources({ orders: sources[0], reservations: sources[1].filter(row=>Object.prototype.hasOwnProperty.call(row,'code')), services: sources[2], productCategories: categories });
+  const entries = normalizeRevenueSources({
+    orders: sources[0],
+    reservations: sources[1].filter(row=>Object.prototype.hasOwnProperty.call(row,'code')),
+    services: sources[2].filter(isEligibleCompletedService),
+    productCategories: categories
+  });
   return { records, entries };
 }
 

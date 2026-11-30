@@ -52,13 +52,14 @@ describe('service booking time options', () => {
   it('shows sending state and booking failures in the form', () => {
     const formSource = readFileSync(new URL('./ServiceBookingForm.jsx', import.meta.url), 'utf8');
 
-    expect(formSource).toContain("isSendingBooking ? 'Sending...' : 'Send request'");
+    expect(formSource).toContain("isSendingBooking ? 'Sending...' : 'Send quote request'");
+    expect(formSource).toContain("'Add request to cart'");
     expect(formSource).toContain('disabled={isSendingBooking ||');
     expect(formSource).toContain('setBookingError(error.message ||');
     expect(formSource).toContain('{bookingError && <p className="customer-error" role="alert">{bookingError}</p>}');
   });
 
-  it('uses a clear timeout message and preserves the server message for a full slot', async () => {
+  it('uses a clear timeout message and preserves the server message for a queue request rejection', async () => {
     const controller = new AbortController();
     const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(controller.signal);
     vi.stubGlobal('fetch', vi.fn((url, { signal }) => new Promise((resolve, reject) => {
@@ -67,19 +68,19 @@ describe('service booking time options', () => {
     const pending = request('/api/services/bookings', { tokenKey: null, timeout: 20_000 });
     controller.abort();
 
-    await expect(pending).rejects.toThrow('The request took too long. Please check My Bookings before trying again.');
+    await expect(pending).rejects.toThrow('The request took too long. Please check My Service Requests before trying again.');
     expect(timeout).toHaveBeenCalledWith(20_000);
 
     vi.unstubAllGlobals();
     timeout.mockRestore();
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
       headers: { get: () => 'application/json' },
-      json: async () => ({ message: 'That time was just booked. Please choose another.' }),
+      json: async () => ({ message: 'This service is no longer available.' }),
       ok: false,
       status: 409
     }));
     await expect(request('/api/services/bookings', { tokenKey: null, timeout: 20_000 }))
-      .rejects.toMatchObject({ status: 409, message: 'That time was just booked. Please choose another.' });
+      .rejects.toMatchObject({ status: 409, message: 'This service is no longer available.' });
     vi.unstubAllGlobals();
   });
 

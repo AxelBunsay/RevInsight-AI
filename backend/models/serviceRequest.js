@@ -13,6 +13,19 @@ const paymentSubmissionSchema = new mongoose.Schema({
   reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: null }
 }, { _id: true });
 
+const serviceMaterialSchema = new mongoose.Schema({
+  productId: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', default: null },
+  variantId: { type: mongoose.Schema.Types.ObjectId, default: null },
+  itemName: { type: String, required: true, trim: true, maxlength: 120 },
+  quantity: { type: Number, required: true, min: 0.001, max: 99999 },
+  unitOfMeasure: { type: String, trim: true, maxlength: 40, default: 'piece' },
+  source: { type: String, enum: ['shop', 'customer'], required: true },
+  billedByPOS: { type: Boolean, default: false },
+  recordedBy: { type: mongoose.Schema.Types.ObjectId, required: true },
+  recordedByRole: { type: String, enum: ['admin', 'mechanic'], required: true },
+  recordedAt: { type: Date, required: true, default: Date.now }
+}, { _id: true });
+
 const serviceRequestSchema = new mongoose.Schema({
   queueKey: String,
   walkInId: { type: mongoose.Schema.Types.ObjectId, ref: 'WalkIn' },
@@ -41,6 +54,8 @@ const serviceRequestSchema = new mongoose.Schema({
     enum: ['shop', 'customer'],
     default: 'shop'
   },
+  materialVersion: { type: Number, min: 0, default: 0, validate: Number.isInteger },
+  usedMaterials: { type: [serviceMaterialSchema], default: [] },
   quoteStatus: {
     type: String,
     enum: ['', 'quote_requested', 'quoted', 'accepted', 'rejected', 'declined', 'cancelled'],

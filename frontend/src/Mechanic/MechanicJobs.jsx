@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { JobDialog, JobTable } from './MechanicJobTable';
-import { getJobActions, getMechanicJobs, performJobAction } from './mechanicService';
+import { getJobActions, getMechanicJobs, getServiceMaterialInventory, performJobAction, saveServiceMaterials } from './mechanicService';
 
 export default function MechanicJobs() {
   const location = useLocation();
@@ -71,6 +71,15 @@ export default function MechanicJobs() {
     finally { setBusy(false); }
   };
 
+  const updateMaterials = (updatedRequest) => {
+    setJobs((currentJobs) => currentJobs.map((currentJob) =>
+      (currentJob._id || currentJob.id) === (updatedRequest._id || updatedRequest.id)
+        ? { ...currentJob, ...updatedRequest }
+        : currentJob
+    ));
+    setSelectedJob((current) => current ? { ...current, ...updatedRequest } : current);
+  };
+
   return <>
     {error && !selectedJob && <p className="mechanic-alert" role="alert">{error}</p>}
     <section className="mechanic-panel jobs-panel">
@@ -83,6 +92,6 @@ export default function MechanicJobs() {
       <div className="mechanic-jobs-result"><span>{visibleJobs.length} {visibleJobs.length === 1 ? 'job' : 'jobs'}</span>{(search || status !== 'all' || priority !== 'all' || createdDate) && <button type="button" onClick={() => { setSearch(''); setStatus('all'); setPriority('all'); setCreatedDate(''); }}>Clear filters</button>}</div>
       <JobTable jobs={visibleJobs} onSelect={setSelectedJob} />
     </section>
-    <JobDialog job={selectedJob} onClose={() => setSelectedJob(null)} actions={selectedJob ? getJobActions(selectedJob) : []} onAction={runAction} busy={busy} error={selectedJob ? error : ''} />
+    <JobDialog job={selectedJob} onClose={() => setSelectedJob(null)} actions={selectedJob ? getJobActions(selectedJob) : []} onAction={runAction} busy={busy} error={selectedJob ? error : ''} loadMaterialInventory={getServiceMaterialInventory} saveMaterials={saveServiceMaterials} onMaterialsSaved={updateMaterials} />
   </>;
 }

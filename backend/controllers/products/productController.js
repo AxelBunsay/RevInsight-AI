@@ -13,12 +13,20 @@ const {
 } = require('../../utils/productVariants');
 const { evaluateLowStockAlert } = require('../../utils/lowStockAlerts');
 
-const serializeProduct = (product) => ({
-  ...product.toObject(),
-  image: product.image || product.imageUrl || null,
-  imageUrl: product.imageUrl || product.image || null,
-  variants: serializePublicVariants(product.variants || [])
-});
+const serializeProduct = (product) => {
+  const value = product.toObject();
+  const physicalQuantity = Number(value.quantity || 0);
+  const reservedQty = Number(value.reservedQty || 0);
+  const availableQuantity = Math.max(0, physicalQuantity - reservedQty);
+  return {
+    ...value,
+    image: value.image || value.imageUrl || null,
+    imageUrl: value.imageUrl || value.image || null,
+    availableQuantity,
+    availabilityStatus: availableQuantity > 0 ? 'available' : physicalQuantity > 0 ? 'reserved' : 'out-of-stock',
+    variants: serializePublicVariants(value.variants || [])
+  };
+};
 
 const validateProductId = (id, res) => {
   if (!mongoose.Types.ObjectId.isValid(id)) {

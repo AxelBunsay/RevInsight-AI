@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { formatServiceName, serviceUnitSummary } from '../utils/servicePricing';
 import { getServicePaymentSummary } from '../utils/servicePayment';
 import ServicePriceBreakdown from '../components/ServicePriceBreakdown';
+import ServiceMaterialsPanel from '../components/ServiceMaterialsPanel';
 import { isValidMechanicQuotePrice, isWaitingForPaymentConfirmation } from './mechanicService';
 
 const serviceUnitDetails = (job) => job.pricePerUnit
@@ -14,7 +15,7 @@ function getBookingCode(job = {}) {
   if (job.code) return job.code;
   if (typeof job.jobId === 'string' && job.jobId.startsWith('SRV-')) return job.jobId;
   const id = getJobId(job);
-  return id ? `SRV-${String(id).slice(-6).toUpperCase()}` : 'Service booking';
+  return id ? `SRV-${String(id).slice(-6).toUpperCase()}` : 'Service request';
 }
 
 function getScheduledLabel(job) {
@@ -77,7 +78,7 @@ export function JobTable({ jobs, onSelect, emptyMessage = 'No jobs match these f
         className="mechanic-job-card"
         key={getJobId(job)}
         type="button"
-        aria-label={`Open booking ${getBookingCode(job)}`}
+        aria-label={`Open service request ${getBookingCode(job)}`}
         onClick={() => onSelect(job)}
       >
         <span className="mechanic-job-card-top">
@@ -96,7 +97,7 @@ export function JobTable({ jobs, onSelect, emptyMessage = 'No jobs match these f
   </>;
 }
 
-export function JobDialog({ job, onClose, actions, onAction, busy, error = '' }) {
+export function JobDialog({ job, onClose, actions, onAction, busy, error = '', loadMaterialInventory, saveMaterials, onMaterialsSaved }) {
   const [quotePrice, setQuotePrice] = useState('');
   const [quoteNote, setQuoteNote] = useState('');
   const [declineReason, setDeclineReason] = useState('');
@@ -139,6 +140,14 @@ export function JobDialog({ job, onClose, actions, onAction, busy, error = '' })
       <span className="mechanic-eyebrow">{getBookingCode(job)}</span><h2 id="job-dialog-title">{formatServiceName(job.serviceType || job.service || 'Service job', job.units, job.unitLabel)}</h2>
       <p>{job.description || 'Review the job details and update its status when work progresses.'}</p>
       <dl className="mechanic-job-details"><div><dt>Customer</dt><dd>{job.customerName || job.customer?.name || 'Customer'}</dd></div><div><dt>Vehicle</dt><dd>{job.vehicle || job.vehicleModel || 'Motorcycle'} · {job.plate || job.plateNumber || '—'}</dd></div><div><dt>Parts</dt><dd>{job.partsSource === 'customer' ? 'Customer brings own parts' : 'From the shop'}</dd></div>{job.pricePerUnit && <div><dt>Quantity</dt><dd>{serviceUnitDetails(job)}</dd></div>}<div><dt>Price breakdown</dt><dd><ServicePriceBreakdown servicePriceTotal={job.servicePriceTotal} mechanicFeeTotal={job.mechanicFeeTotal} estimatedPrice={job.estimatedPrice} /></dd></div><div><dt>Status</dt><dd><StatusBadge status={job.status || 'confirmed'} /></dd></div><div><dt>Priority</dt><dd>{job.priority || 'Normal'}</dd></div></dl>
+      <ServiceMaterialsPanel
+        key={`${job._id}:${JSON.stringify(job.usedMaterials || [])}`}
+        serviceRequest={job}
+        editable={job.status === 'in-progress'}
+        loadInventory={loadMaterialInventory}
+        saveMaterials={saveMaterials}
+        onSaved={onMaterialsSaved}
+      />
       {isWaitingForPaymentConfirmation(job) && <p className="mechanic-alert" role="status">Waiting for payment confirmation.</p>}
       {actions.includes('quote') && <form className="mechanic-quote-form" onSubmit={submitQuote}>
         <label className="mechanic-field">Quote price (PHP)<input name="quotePrice" type="number" required max="999999.99" step="any" value={quotePrice} onChange={(event) => { event.currentTarget.setCustomValidity(''); setQuotePrice(event.target.value); }} /></label>

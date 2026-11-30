@@ -79,12 +79,12 @@ function App() {
           <Route path="/" element={<CustomerLandingRoute />} />
         <Route path="/customer" element={<Navigate to="/" replace />} />
         <Route path="/customer/home" element={<Navigate to="/" replace />} />
+        <Route path="/customer/shop" element={<Shop />} />
+        <Route path="/customer/services" element={<Services />} />
+        <Route path="/customer/services/:serviceId" element={<ServiceDetail />} />
+        <Route path="/customer/products/:productId" element={<ProductDetail />} />
         <Route element={<CustomerAuthGuard />}>
-          <Route path="/customer/shop" element={<Shop />} />
           <Route path="/customer/cart" element={<Cart />} />
-          <Route path="/customer/services" element={<Services />} />
-          <Route path="/customer/services/:serviceId" element={<ServiceDetail />} />
-          <Route path="/customer/products/:productId" element={<ProductDetail />} />
           <Route path="/customer/orders" element={<Navigate to="/my-purchases?tab=all" replace />} />
           <Route path="/customer/purchases" element={<CustomerPurchasesRedirect />} />
           <Route path="/customer/reservations" element={<Navigate to="/my-purchases?tab=items" replace />} />

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../../services/api';
+import { getProductAvailability, getVariantAvailability } from './productDetailHelpers';
 import { CustomerPage } from './CustomerLayout';
 import { useCustomerPrototype } from './useCustomerPrototype';
 import ProductImage from './ProductImage';
@@ -25,7 +26,7 @@ export default function Cart() {
   const selectedServices = serviceItems.filter(isCartItemSelected);
   const cartSections = [
     { kind: 'product', tab: 'Shop', catalog: '/customer/shop', empty: 'No products in your cart', title: 'Product reservations', items: products },
-    { kind: 'service', tab: 'Services', catalog: '/customer/services', empty: 'No service bookings in your cart', title: 'Service bookings', items: serviceItems }
+    { kind: 'service', tab: 'Service Requests', catalog: '/customer/services', empty: 'No service requests in your cart', title: 'Service requests', items: serviceItems }
   ];
   const [activeTab, setActiveTab] = useState(products.length || !serviceItems.length ? 'product' : 'service');
   function handleTabKey(event, kind) {
@@ -84,8 +85,8 @@ export default function Cart() {
               return;
             }
             const available = variant
-              ? Math.max(0, Number(variant.available ?? (Number(variant.stock || 0) - Number(variant.reservedQty || 0))))
-              : Math.max(0, Number(product.quantity || 0) - Number(product.reservedQty || 0));
+              ? getVariantAvailability(variant)
+              : getProductAvailability(product).availableQuantity;
             const name = variant?.label
               ? `${product.name} - ${variant.label}`
               : product.name;
@@ -199,7 +200,7 @@ export default function Cart() {
               <div className={`customer-cart-item-art${item.kind === 'service' ? ' is-service' : ''}${item.kind === 'product' && item.imageUrl ? ' has-image' : ''}`} aria-hidden="true">{item.kind === 'product'
                 ? <ProductImage src={item.imageUrl} alt="" className="customer-inline-product-image" loading="lazy" fallback={<span>{item.icon || '▣'}</span>} />
                 : <svg viewBox="0 0 48 48" focusable="false"><path d="M29.8 6.5a13 13 0 0 0-17.1 17.1L5.5 30.8a4.1 4.1 0 0 0 5.8 5.8l7.2-7.2a13 13 0 0 0 17.1-17.1l-8.1 8.1-7.2-7.2 8.1-8.1Z" /></svg>}</div>
-              <div className="customer-cart-item-copy"><span className="customer-cart-item-kind">{item.kind === 'service' ? 'SERVICE BOOKING' : 'ITEM RESERVATION'}</span>{item.kind === 'service' && item.partsSource === 'customer' && <span className="customer-parts-source-tag">Own parts</span>}<h3>{item.name}</h3><p>{item.kind === 'service' ? `${item.units ? `${serviceUnitSummary(item.units, item.unitLabel)} · ` : ''}${item.bookingDate || ''} · ${item.timeSlot} · ${item.vehicle}` : refreshingProducts ? 'Checking current price and stock...' : item.unavailable ? 'This option is no longer available. Remove it and choose another.' : `${money(item.price)} each · Only ${item.stock} left`}</p>{item.kind === 'service' && (refreshingServices ? <small>Refreshing service price...</small> : item.pricingUnavailable ? <small>Service pricing is unavailable.</small> : <ServicePriceBreakdown servicePriceTotal={item.servicePriceTotal} mechanicFeeTotal={item.mechanicFeeTotal} estimatedPrice={item.estimatedPrice ?? Number(item.price || 0) + Number(item.mechanicFee || 0)} />)} {item.notes && <small>Note: {item.notes}</small>}</div>
+              <div className="customer-cart-item-copy"><span className="customer-cart-item-kind">{item.kind === 'service' ? 'SERVICE REQUEST' : 'ITEM RESERVATION'}</span>{item.kind === 'service' && item.partsSource === 'customer' && <span className="customer-parts-source-tag">Own parts</span>}<h3>{item.name}</h3><p>{item.kind === 'service' ? `${item.units ? `${serviceUnitSummary(item.units, item.unitLabel)} · ` : ''}Service queue · ${item.vehicle}` : refreshingProducts ? 'Checking current price and stock...' : item.unavailable ? 'This option is no longer available. Remove it and choose another.' : `${money(item.price)} each · Only ${item.stock} left`}</p>{item.kind === 'service' && (refreshingServices ? <small>Refreshing service price...</small> : item.pricingUnavailable ? <small>Service pricing is unavailable.</small> : <ServicePriceBreakdown servicePriceTotal={item.servicePriceTotal} mechanicFeeTotal={item.mechanicFeeTotal} estimatedPrice={item.estimatedPrice ?? Number(item.price || 0) + Number(item.mechanicFee || 0)} />)} {item.notes && <small>Note: {item.notes}</small>}</div>
               <div className="customer-cart-item-actions">{item.kind === 'product' && <div className="customer-quantity-control"><div><button type="button" aria-label={`Decrease ${item.name} quantity`} disabled={item.quantity <= 1 || refreshingProducts} onClick={() => updateCartItem(item.key, item.quantity - 1)}>−</button><output>{item.quantity}</output><button type="button" aria-label={`Increase ${item.name} quantity`} disabled={item.quantity >= item.stock || refreshingProducts} onClick={() => updateCartItem(item.key, item.quantity + 1)}>+</button></div></div>}<strong>{item.kind === 'product' && (refreshingProducts || item.unavailable) || item.kind === 'service' && (refreshingServices || item.pricingUnavailable) ? '—' : item.kind === 'service' ? money(item.estimatedPrice ?? Number(item.price || 0) + Number(item.mechanicFee || 0)) : money(item.price * item.quantity)}</strong>{item.kind === 'service' && <Link className="customer-edit-item" to={`/customer/services/${item.serviceId || item.id}${item.partsSource === 'customer' ? '?parts=own' : ''}`} state={{ editCartKey: item.key }}>Edit</Link>}<button type="button" className="customer-remove-item" onClick={() => removeCartItem(item.key)}>Remove</button></div>
               </article>)}
             </div>
@@ -218,7 +219,7 @@ export default function Cart() {
                 {isRefreshingServices ? <p>Refreshing service prices...</p> : selectedServices.some((item) => item.pricingUnavailable) ? <p>Service pricing is unavailable. Try again before checkout.</p> :
                   <div className="customer-summary-line"><span>Selected service total</span><strong>{money(serviceTotal)}</strong></div>}
                 <ServicePaymentOptions payment={servicePaymentMethod} onChange={setServicePaymentMethod} />
-                <button type="button" className="customer-primary-button customer-checkout-button" disabled={!selectedServices.length || isRefreshingServices || selectedServices.some((item) => item.pricingUnavailable)} onClick={() => navigate('/customer/checkout?flow=services', { state: { servicePaymentMethod } })}>Check out services</button>
+                <button type="button" className="customer-primary-button customer-checkout-button" disabled={!selectedServices.length || isRefreshingServices || selectedServices.some((item) => item.pricingUnavailable)} onClick={() => navigate('/customer/checkout?flow=services', { state: { servicePaymentMethod } })}>Continue to service queue</button>
               </>}
             </div>
           </section>

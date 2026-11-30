@@ -82,7 +82,7 @@ export default function ServiceBookingModal({ service, partsSource, openerRef, o
           ref={closeButtonRef}
           type="button"
           className="customer-product-modal-close"
-          aria-label="Close service booking"
+          aria-label="Close service request form"
           onClick={() => onCloseRef.current?.()}
         >×</button>
       </header>

@@ -11,13 +11,14 @@ export default function ShopProductCard({
   price,
   downPayment,
   downPaymentPercent,
+  availabilityStatus,
   isOutOfStock,
   onOpen
 }) {
   return <Link
-    className={`product-card${isOutOfStock ? ' is-out-of-stock' : ''}`}
+    className={`product-card${isOutOfStock ? ' is-out-of-stock' : ''}${availabilityStatus === 'reserved' ? ' is-reserved' : ''}`}
     to={to || `/customer/products/${product._id}`}
-    aria-label={`${product.name}, ${variants.length ? `From ${money(price)}` : money(price)}${isOutOfStock ? ', Out of stock' : ''}`}
+    aria-label={`${product.name}, ${variants.length ? `From ${money(price)}` : money(price)}, ${availabilityStatus === 'reserved' ? 'Reserved' : isOutOfStock ? 'Out of stock' : 'Available'}`}
     onClick={onOpen}
     onKeyDown={(event) => {
       if (event.key === ' ') {
@@ -43,8 +44,8 @@ export default function ShopProductCard({
       <p className="product-down-payment">
         {downPayment === null ? 'Reserve now: unavailable' : `Reserve now: ${money(downPayment)} (${downPaymentPercent}%)`}
       </p>
-      <p className={`product-stock${variants.length && !isOutOfStock ? ' is-options' : ''}${isOutOfStock ? ' product-stock-out' : ''}`}>
-        {isOutOfStock ? 'Out of stock' : variants.length ? `${variants.length} options` : `Available: ${selectedStock}`}
+      <p className={`product-stock${variants.length && !isOutOfStock && availabilityStatus !== 'reserved' ? ' is-options' : ''}${isOutOfStock ? ' product-stock-out' : ''}${availabilityStatus === 'reserved' ? ' product-stock-reserved' : ''}`}>
+        {availabilityStatus === 'reserved' ? 'Reserved' : isOutOfStock ? 'Out of stock' : variants.length ? `${variants.length} options` : `Available: ${selectedStock}`}
       </p>
     </div>
   </Link>;

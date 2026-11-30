@@ -9,7 +9,7 @@ import { serviceUnitSummary } from '../../utils/servicePricing';
 import ServicePriceBreakdown from '../../components/ServicePriceBreakdown';
 import ServicePaymentBreakdown from '../../components/ServicePaymentBreakdown';
 import { getCartSummary, getServiceCartPaymentSummary, isCartItemSelected } from './serviceCart';
-import { calculateServicePayment, getServicePaymentSummary } from '../../utils/servicePayment';
+import { calculateServicePayment, getServicePaymentSummary, getServiceBookingStatus } from '../../utils/servicePayment';
 import '../styles/customer-flow.css';
 
 const money = (value) => `₱${Number(value || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -50,8 +50,8 @@ function QuoteCheckout({id}) {
     {error && <p role="alert">{error}</p>}
     {booking && <><h2>{booking.serviceType}</h2><p>Accepted labor quote ? {money(booking.quotedPrice)}</p>
       <ServicePaymentOptions payment={payment} onChange={setPayment} />
-      <button className="customer-primary-button" disabled={busy} onClick={confirm}>Confirm service booking</button></>}
-    <Link to={'/customer/reservations/'+id}>View booking</Link>
+      <button className="customer-primary-button" disabled={busy} onClick={confirm}>Confirm service payment method</button></>}
+    <Link to={'/customer/reservations/'+id}>View service request</Link>
   </section></CustomerPage>;
 }
 
@@ -196,19 +196,19 @@ function CartCheckout() {
         cartItem: itemsByKey.get(result.cartKey)
       }));
       if (results.some(result => !result.cartItem) || new Set(results.map(result => result.cartKey)).size !== serviceItems.length || results.length !== serviceItems.length) {
-        throw new Error('The booking results were incomplete. Your cart was not changed.');
+        throw new Error('The service request results were incomplete. Your cart was not changed.');
       }
       setBookingResults(results);
       results.filter((result) => result.ok).forEach((result) => removeCartItem(result.cartKey));
     } catch (requestError) {
-      setError(requestError.message || 'Service booking could not be submitted.');
+      setError(requestError.message || 'Service requests could not be submitted.');
       return;
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  return <CustomerPage title={isReservationFlow ? 'Reserve items' : 'Service checkout'} description={isReservationFlow ? 'Submit a down payment to reserve items for pickup.' : 'Review the payment method for your service booking.'}>
+  return <CustomerPage title={isReservationFlow ? 'Reserve items' : 'Join Service Queue'} description={isReservationFlow ? 'Submit a down payment to reserve items for pickup.' : 'Review payment options, then submit your service requests to the queue. A requested service date is not guaranteed.'}>
     <div className="customer-flow-page customer-checkout-page">
       {error && <p className="customer-error" role="alert">{error}</p>}
       {paymentMessage && <p className="customer-success" role="status">{paymentMessage}</p>}
@@ -229,7 +229,7 @@ function CartCheckout() {
               <p className="customer-reservation-note">Checkout holds your items until the payment deadline. Submit your down payment to keep the reservation.</p>
               {settings?.pickupAddress && <p className="customer-pickup-location">Pickup at {settings.pickupAddress}{settings.pickupHours ? ` · ${settings.pickupHours}` : ''}</p>}
             </div>
-            {serviceItems.length > 0 && <p className="customer-reservation-note">Service bookings remain in your cart and are not changed by this item reservation.</p>}
+            {serviceItems.length > 0 && <p className="customer-reservation-note">Service requests remain in your cart and are not changed by this item reservation.</p>}
             <button type="button" className="customer-primary-button" onClick={createPendingReservation} disabled={!productItems.length || isSubmitting || !settings || productItems.some((item) => item.quantity < 1 || item.quantity > item.stock)}>
               {isSubmitting ? 'Creating reservation...' : 'Continue to payment'}
             </button>
@@ -249,16 +249,16 @@ function CartCheckout() {
           {step === 'payment' ? <>
             <p className="customer-eyebrow">STEP 1 OF 2</p><h2>Payment method</h2>
             <ServicePaymentOptions payment={payment} onChange={setPayment} />
-            <button type="button" className="customer-primary-button" onClick={() => setStep('review')} disabled={!serviceItems.length}>Review service booking</button>
+            <button type="button" className="customer-primary-button" onClick={() => setStep('review')} disabled={!serviceItems.length}>Review service requests</button>
           </> : <>
-            <p className="customer-eyebrow">STEP 2 OF 2</p><h2>Review your service booking</h2>
+            <p className="customer-eyebrow">STEP 2 OF 2</p><h2>Review service requests</h2>
             {bookingResults && <section className="customer-booking-results" aria-live="polite">
-              <h3>Booking results</h3>
+              <h3>Queue request results</h3>
               {bookingResults.map((result, index) => <article className={result.ok ? 'is-success' : 'has-error'} key={`${result.cartKey}-${index}`}>
                 <div>
-                  <strong>{result.cartItem?.name || result.serviceRequest?.serviceType || 'Service booking'}</strong>
+                  <strong>{result.cartItem?.name || result.serviceRequest?.serviceType || 'Service request'}</strong>
                   {result.cartItem?.partsSource === 'customer' && <span className="customer-parts-source-tag">Own parts</span>}
-                  <small>{result.cartItem?.units ? `${serviceUnitSummary(result.cartItem.units, result.cartItem.unitLabel)} · ` : ''}{result.cartItem?.bookingDate} · {result.cartItem?.timeSlot}</small>
+                  <small>{result.cartItem?.units ? `${serviceUnitSummary(result.cartItem.units, result.cartItem.unitLabel)} · ` : ''}Service queue · {result.cartItem?.vehicle || 'Motorcycle'}</small>
                   {result.ok && <>
                     <ServicePriceBreakdown
                       servicePriceTotal={result.serviceRequest?.servicePriceTotal}
@@ -269,12 +269,12 @@ function CartCheckout() {
                   </>}
                 </div>
                 {result.ok
-                  ? <div><p>Request created · {result.serviceRequest?.code || result.serviceRequest?._id} · {result.serviceRequest?.paymentStatus || 'Payment Pending'}</p>
+                  ? <div><p>Queue request confirmed · {result.serviceRequest?.code || result.serviceRequest?._id} · {getServiceBookingStatus(result.serviceRequest || {})}. Service date and start time are not yet confirmed.</p>
                     {payment === 'GCash' && !['Payment Submitted', 'Confirmed'].includes(result.serviceRequest?.paymentStatus) && <button type="button" className="customer-secondary-button" onClick={() => setServicePayment(result)}>Pay with GCash</button>}
                   </div>
-                  : <div><p>{result.message}</p>{result.cartItem && <Link to={`/customer/services/${result.cartItem.id}`} state={{ bookingDate: result.cartItem.bookingDate, replaceBookingKey: result.cartKey, message: result.message === 'That time was just booked. Please choose another.' ? result.message : '' }}>Choose another time</Link>}</div>}
+                  : <div><p>{result.message}</p>{result.cartItem && <Link to={`/customer/services/${result.cartItem.id}`} state={{ replaceBookingKey: result.cartKey }}>Review service request</Link>}</div>}
               </article>)}
-              <Link className="customer-secondary-button" to="/my-purchases?tab=services">View your bookings</Link>
+              <Link className="customer-secondary-button" to="/my-purchases?tab=services">View My Service Requests</Link>
             </section>}
             <div className="customer-review-lines">{serviceItems.map((item) => {
               const itemTotal = item.estimatedPrice ?? Number(item.price || 0) + Number(item.mechanicFee || 0);
@@ -282,13 +282,13 @@ function CartCheckout() {
               return <div key={item.key}><span>
                 <strong>{item.name}</strong>
                 {item.partsSource === 'customer' && <span className="customer-parts-source-tag">Own parts</span>}
-                <small>{item.units ? `${serviceUnitSummary(item.units, item.unitLabel)} · ` : ''}{item.bookingDate} · {item.timeSlot} · {item.vehicle}</small>
+                <small>{item.units ? `${serviceUnitSummary(item.units, item.unitLabel)} · ` : ''}Service queue · {item.vehicle}</small>
                 <ServicePriceBreakdown servicePriceTotal={item.servicePriceTotal} mechanicFeeTotal={item.mechanicFeeTotal} estimatedPrice={itemTotal} />
                 <ServicePaymentBreakdown booking={itemPaymentEstimate} />
               </span></div>;
             })}</div>
             <div className="customer-review-meta"><p><span>Service total</span><strong>{money(servicePaymentEstimate.totalAmount)}</strong></p><p><span>Down payment ({serviceDownPaymentPercent}%)</span><strong>{money(servicePaymentEstimate.downPaymentAmount)}</strong></p><p><span>Balance due at the shop</span><strong>{money(servicePaymentEstimate.balanceDue)}</strong></p><p><span>Payment</span><strong>{payment}</strong></p></div>
-            {serviceItems.length > 0 && <div className="customer-checkout-actions"><button type="button" className="customer-secondary-button" onClick={() => setStep('payment')}>Back</button><button type="button" className="customer-primary-button" onClick={completeServiceBooking} disabled={!serviceItems.length || isSubmitting}>{isSubmitting ? 'Submitting bookings...' : `Submit ${serviceItems.length} service booking${serviceItems.length === 1 ? '' : 's'}`}</button></div>}
+            {serviceItems.length > 0 && <div className="customer-checkout-actions"><button type="button" className="customer-secondary-button" onClick={() => setStep('payment')}>Back</button><button type="button" className="customer-primary-button" onClick={completeServiceBooking} disabled={!serviceItems.length || isSubmitting}>{isSubmitting ? 'Submitting requests...' : `Join queue with ${serviceItems.length} request${serviceItems.length === 1 ? '' : 's'}`}</button></div>}
           </>}
         </section>
       </div>}

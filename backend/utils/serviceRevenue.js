@@ -2,6 +2,15 @@ const { SERVICE_CATEGORIES, isServiceCategory, normalizeServiceCategory } = requ
 
 const percentage = (amount, total) => (total ? Number(((amount / total) * 100).toFixed(1)) : 0);
 
+function getServiceRevenueAmount(entry) {
+  const hasQuotedPrice = entry.quotedPrice !== null
+    && entry.quotedPrice !== undefined
+    && Number.isFinite(Number(entry.quotedPrice));
+  return entry.quoteStatus === 'accepted' && hasQuotedPrice
+    ? Number(entry.quotedPrice)
+    : Number(entry.revenue) || 0;
+}
+
 function buildServiceRevenueReport({ entries, nonServiceRevenue = 0, serviceCategoryByName = new Map() }) {
   const serviceEntries = entries.filter((entry) => entry.source === 'service');
   const revenueByRecord = new Map();
@@ -13,12 +22,7 @@ function buildServiceRevenueReport({ entries, nonServiceRevenue = 0, serviceCate
 
   serviceEntries.forEach((entry) => {
     const recordId = String(entry.recordId);
-    const hasQuotedPrice = entry.quotedPrice !== null
-      && entry.quotedPrice !== undefined
-      && Number.isFinite(Number(entry.quotedPrice));
-    const revenue = entry.quoteStatus === 'accepted' && hasQuotedPrice
-      ? Number(entry.quotedPrice)
-      : Number(entry.revenue) || 0;
+    const revenue = getServiceRevenueAmount(entry);
     const name = entry.name || 'Service';
     const savedCategory = isServiceCategory(entry.serviceCategory)
       ? normalizeServiceCategory(entry.serviceCategory)
@@ -63,4 +67,4 @@ function buildServiceRevenueReport({ entries, nonServiceRevenue = 0, serviceCate
   };
 }
 
-module.exports = { buildServiceRevenueReport };
+module.exports = { buildServiceRevenueReport, getServiceRevenueAmount };

@@ -7,6 +7,7 @@ process.env.MONGOMS_VERSION = '7.0.14';
 process.env.MONGOMS_DOWNLOAD_DIR = require('path').resolve(__dirname, '../../../.cache/mongodb-binaries');
 
 const jwt = require('jsonwebtoken');
+const bcrypt = require('bcryptjs');
 const mongoose = require('mongoose');
 const { MongoMemoryReplSet } = require('mongodb-memory-server');
 const cloudinary = require('../../../config/cloudinary');
@@ -28,11 +29,19 @@ const Service = require('../../../models/service');
 const ServiceRequest = require('../../../models/serviceRequest');
 const ServiceSlotLock = require('../../../models/serviceSlotLock');
 const User = require('../../../models/user');
+const WalkIn = require('../../../models/walkIn');
 
 const AdminAudit = require('../../../models/adminAudit');
+const InventoryMovement = require('../../../models/inventoryMovement');
 const RevenueMonthReview = require('../../../models/revenueMonthReview');
+const fixturePasswords = {
+  customer: bcrypt.hashSync('CustomerPass1', 10),
+  secondCustomer: bcrypt.hashSync('SecondPass1', 10),
+  mechanic: bcrypt.hashSync('MechanicPass1', 10)
+};
 const models = [
   RevenueMonthReview,
+  InventoryMovement,
   AdminAudit,
   Admin,
   BusinessRecord,
@@ -49,6 +58,7 @@ const models = [
   Service,
   ServiceRequest,
   ServiceSlotLock,
+  WalkIn,
   User
 ];
 
@@ -112,7 +122,7 @@ async function createFixtures() {
   const [customer, secondCustomer] = await User.create([
     {
       email: 'integration.customer@example.com',
-      password: 'CustomerPass1',
+      password: fixturePasswords.customer,
       firstName: 'Casey',
       lastName: 'Customer',
       phoneNumber: '09171234567',
@@ -120,7 +130,7 @@ async function createFixtures() {
     },
     {
       email: 'integration.second@example.com',
-      password: 'SecondPass1',
+      password: fixturePasswords.secondCustomer,
       firstName: 'Taylor',
       lastName: 'Second',
       phoneNumber: '09181234567',
@@ -130,7 +140,7 @@ async function createFixtures() {
   const mechanic = await Mechanic.create({
     username: 'integration.mechanic',
     email: 'integration.mechanic@example.com',
-    password: 'MechanicPass1',
+    password: fixturePasswords.mechanic,
     firstName: 'Morgan',
     lastName: 'Mechanic',
     phoneNumber: '09191234567',
@@ -180,6 +190,7 @@ module.exports = {
   models,
   Admin,
   BusinessRecord,
+  InventoryMovement,
   Mechanic,
   MechanicSchedule,
   Notification,
@@ -193,6 +204,7 @@ module.exports = {
   Service,
   ServiceRequest,
   ServiceSlotLock,
+  WalkIn,
   User,
   startReplicaSet,
   stopReplicaSet,

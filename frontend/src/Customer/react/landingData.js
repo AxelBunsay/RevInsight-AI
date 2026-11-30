@@ -1,10 +1,9 @@
+import { getProductAvailability, getVariantAvailability } from './productDetailHelpers';
+
 function productAvailability(product) {
   const variants = product.variants || [];
-  const availableVariants = variants.filter((variant) => Math.max(
-    0,
-    Number(variant.available ?? (Number(variant.stock || 0) - Number(variant.reservedQty || 0)))
-  ) > 0);
-  const availableStock = Math.max(0, Number(product.quantity || 0) - Number(product.reservedQty || 0));
+  const availableVariants = variants.filter((variant) => getVariantAvailability(variant) > 0);
+  const { availableQuantity: availableStock } = getProductAvailability(product);
   return { variants, availableVariants, availableStock, isAvailable: variants.length ? availableVariants.length > 0 : availableStock > 0 };
 }
 

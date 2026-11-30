@@ -124,7 +124,7 @@ export default function CustomerProfile() {
         setServiceBookings(bookingsResult.value.requests || []);
         setBookingError('');
       } else {
-        setBookingError(bookingsResult.reason.message || 'Service bookings could not be loaded.');
+        setBookingError(bookingsResult.reason.message || 'Service requests could not be loaded.');
       }
     });
     return () => { isMounted = false; };
@@ -146,10 +146,10 @@ export default function CustomerProfile() {
         .map((booking) => ({ ...booking, source: 'api' }))
     ];
   }, [prototypeBookings, serviceBookings]);
-  const upcomingBookingsCount = allBookings.filter((booking) => {
+  const activeServiceRequestCount = allBookings.filter((booking) => {
     const date = booking.source === 'prototype' ? booking.bookingDate : booking.scheduledDate;
     const isNotCancelled = !['cancelled', 'declined', 'completed'].includes(String(booking.status || '').toLowerCase());
-    return isNotCancelled && date && dateKeyInManila(date) >= dateKeyInManila(new Date());
+    return isNotCancelled && (booking.queueKey || (date && dateKeyInManila(date) >= dateKeyInManila(new Date())));
   }).length;
 
   const saveProfile = async (event) => {
@@ -394,7 +394,7 @@ export default function CustomerProfile() {
         {profileImageError && <small className="customer-field-error customer-account-photo-error" role="alert">{profileImageError}</small>}
         <div className="customer-account-identity-stats">
           <Link to="/my-purchases?tab=items">Active reservations: <strong>{activeReservationCount}</strong></Link>
-          <Link to="/my-purchases?tab=services">Upcoming bookings: <strong>{upcomingBookingsCount}</strong></Link>
+          <Link to="/my-purchases?tab=services">Active service requests: <strong>{activeServiceRequestCount}</strong></Link>
         </div>
       </aside>
       {(reservationError || bookingError) && <p className="customer-error customer-account-data-error" role="alert">{[reservationError, bookingError].filter(Boolean).join(' ')}</p>}
@@ -440,7 +440,7 @@ export default function CustomerProfile() {
 
         <section className="customer-account-delete">
           <h2>Delete account</h2>
-          <p>Deleting your account removes your personal information. Your past purchase and booking records are kept without your name for the shop&apos;s sales records.</p>
+          <p>Deleting your account removes your personal information. Your past purchase and service request records are kept without your name for the shop&apos;s sales records.</p>
           <button type="button" className="customer-danger-button" onClick={() => { setDeleteError(''); setHasBlockedRecords(false); setIsDeleteModalOpen(true); }}>Delete my account</button>
         </section>
       </section>}
@@ -467,12 +467,12 @@ export default function CustomerProfile() {
             <button type="button" className="customer-modal-close" aria-label="Close" onClick={() => setIsDeleteModalOpen(false)} disabled={isDeletingAccount}><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
           </header>
           <div className="customer-modal-body">
-            <p>This action cannot be undone. Your profile, saved details and access to your account will be removed. Your past orders and bookings are kept for the shop&apos;s records without your personal details.</p>
+            <p>This action cannot be undone. Your profile, saved details and access to your account will be removed. Your past orders and service requests are kept for the shop&apos;s records without your personal details.</p>
             {deleteError && <div className="customer-delete-notice" role="alert">
               <p>{deleteError}</p>
               {hasBlockedRecords && <div className="customer-delete-record-links">
                 <Link to="/my-purchases?tab=items">View reservations</Link>
-                <Link to="/my-purchases?tab=services">View bookings</Link>
+                <Link to="/my-purchases?tab=services">View service requests</Link>
               </div>}
             </div>}
           </div>

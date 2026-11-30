@@ -32,7 +32,7 @@ export async function request(path, options = {}) {
     response = await fetch(`${API_URL}${path}`, { ...requestOptions, headers });
   } catch (error) {
     if (timeoutMs && requestOptions.signal.aborted) {
-      throw new Error('The request took too long. Please check My Bookings before trying again.', { cause: error });
+      throw new Error('The request took too long. Please check My Service Requests before trying again.', { cause: error });
     }
     throw new Error(`Unable to reach the backend at ${API_URL}. Start the backend server and check its database connection.`, { cause: error });
   }
@@ -43,7 +43,7 @@ export async function request(path, options = {}) {
     body = contentType.includes('application/json') ? await response.json() : await response.text();
   } catch (error) {
     if (timeoutMs && requestOptions.signal.aborted) {
-      throw new Error('The request took too long. Please check My Bookings before trying again.', { cause: error });
+      throw new Error('The request took too long. Please check My Service Requests before trying again.', { cause: error });
     }
     throw error;
   }
@@ -194,6 +194,8 @@ export const api = {
   reorder: (orderId) => request(`/api/orders/${orderId}/reorder`, { method: 'POST', tokenKey: 'customerToken' }),
   cancelQueueRequest: id => request('/api/service-requests/' + id + '/queue/cancel', { method: 'POST', tokenKey: 'customerToken' }),
   getCustomerServiceRequests: () => request('/api/service-requests/my', { tokenKey: 'customerToken' }),
+  getServiceMaterialInventory: () => request('/api/service-requests/materials/inventory', { tokenKey: 'mechanicToken' }),
+  saveServiceMaterials: (requestId, body) => request(`/api/service-requests/${requestId}/materials`, { method: 'PUT', body: JSON.stringify(body), tokenKey: 'mechanicToken' }),
   respondToServiceScheduleChange: (requestId, accept) => request(`/api/service-requests/${requestId}/schedule/respond`, { method: 'POST', body: JSON.stringify({ accept }), tokenKey: 'customerToken' }),
   submitServiceRequestPayment: (requestId, payment) => {
     const body = new FormData();

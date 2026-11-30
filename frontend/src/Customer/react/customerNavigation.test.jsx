@@ -165,13 +165,17 @@ describe('customer account menu', () => {
     expect(markup).toContain('href="/"');
     expect(markup).toContain('aria-current="page" href="/"');
     expect(markup).toContain('>Home</a>');
-    expect(markup).not.toContain('>Shop</a>');
-    expect(markup).not.toContain('>Services</a>');
+    expect(markup).toContain('>Shop</a>');
+    expect(markup).toContain('>Services</a>');
     expect(cart).toBeGreaterThan(actions);
     expect(bell).toBeGreaterThan(cart);
     expect(toggle).toBeGreaterThan(bell);
     expect(nav).toBeGreaterThan(toggle);
     expect(markup).toContain('>Register</a>');
+    expect(appSource.replace(/\s+/g, ' ')).toContain(
+      '<Route path="/customer/shop" element={<Shop />} /> <Route path="/customer/services" element={<Services />} /> <Route path="/customer/services/:serviceId" element={<ServiceDetail />} /> <Route path="/customer/products/:productId" element={<ProductDetail />} /> <Route element={<CustomerAuthGuard />}> <Route path="/customer/cart" element={<Cart />} />'
+    );
+    expect(appSource).toContain('<Route path="/customer/checkout" element={<Checkout />} />');
     expect(customerLayoutSource).toContain("const isHomePage = currentPath === '/';");
     expect(markup.match(/customer-header-icon-button/g)).toHaveLength(3);
     expect(markup).not.toContain('customer-header-cart-count');
@@ -203,6 +207,34 @@ describe('customer account menu', () => {
     expect(markup).toContain('Account');
     expect(markup).not.toContain('>Home</a>');
     expect(markup).not.toContain('>Register</a>');
+  });
+
+  it('shows guest navigation links to public Shop and Services catalogs', () => {
+    const storage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+    const originalLocalStorage = globalThis.localStorage;
+    const originalSessionStorage = globalThis.sessionStorage;
+    globalThis.localStorage = storage;
+    globalThis.sessionStorage = storage;
+    let markup;
+    try {
+      markup = renderToStaticMarkup(
+        <MemoryRouter initialEntries={['/customer/shop']}>
+          <CustomerPrototypeProvider><CustomerHeader /></CustomerPrototypeProvider>
+        </MemoryRouter>
+      );
+    } finally {
+      if (originalLocalStorage === undefined) delete globalThis.localStorage;
+      else globalThis.localStorage = originalLocalStorage;
+      if (originalSessionStorage === undefined) delete globalThis.sessionStorage;
+      else globalThis.sessionStorage = originalSessionStorage;
+    }
+
+    expect(markup).toContain('aria-current="page" href="/customer/shop"');
+    expect(markup).toContain('href="/customer/services"');
+    expect(markup).toContain('href="/customer/login"');
+    expect(markup).toContain('href="/customer/register"');
+    expect(markup).not.toContain('href="/customer/profile"');
+    expect(markup).not.toContain('href="/my-purchases?tab=all"');
   });
 
   it('keeps customer chrome mounted while route content changes by pathname', () => {

@@ -21,6 +21,23 @@ describe('scoped revenue card', () => {
     expect(markup).toContain('Services were not tracked during this period.');
     expect(markup).not.toContain('Leading product');
   });
+  it('describes completed service revenue across both queue service types without counting labor twice', () => {
+    const markup = renderToStaticMarkup(<ProductRevenueSummary concentration={{
+      totalRevenue: 950,
+      salesMix: {
+        itemSales: 0,
+        knownProductRevenue: 0,
+        percentOfEligible: 0,
+        serviceRevenue: 950,
+        products: []
+      }
+    }} />);
+
+    expect(markup).toContain('Completed services · ₱950');
+    expect(markup).toContain('shop-provided-parts and labor-only service requests');
+    expect(markup).toContain('Labor fees are included in each service total');
+    expect(markup).toContain('pending queue requests are excluded');
+  });
   it.each([
     ['selectedQuarter', '2026-Q2', 103.75, 1, 'Quarter revenue · 2026 Q2', '₱103.75', '1 eligible transaction'],
     ['allRecords', 'allRecords', 1240, 4, 'Total recorded revenue · All recorded quarters', '₱1,240', '4 eligible transactions'],

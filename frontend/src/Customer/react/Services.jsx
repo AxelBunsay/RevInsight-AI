@@ -60,7 +60,7 @@ export function ServiceCard({ service, partsSource = 'shop', onBook }) {
             event.preventDefault();
             onBook?.(service, event.currentTarget);
           }}
-        >{partsSource === 'customer' ? 'Request quote' : 'Book service'}</Link>
+        >{partsSource === 'customer' ? 'Request quote' : 'Request service'}</Link>
       </div>
     </div>
   </article>;
@@ -141,7 +141,7 @@ export default function Services() {
   return (
     <CustomerPage
       title="Motorcycle Services"
-      description="Book expert care for your motorcycle."
+      description="Request expert care for your motorcycle and track it in the service queue."
       hideHeading
     >
       <div className="shop-content">
@@ -177,10 +177,10 @@ export default function Services() {
           </button>)}
         </div>
 
-        <section className="shop-how-it-works services-how-it-works" aria-label="How service bookings work">
+        <section className="shop-how-it-works services-how-it-works" aria-label="How service queueing works">
           <div><strong>1. Choose a service</strong></div>
-          <div><strong>2. Pay the down payment</strong></div>
-          <div><strong>3. A mechanic handles the rest</strong></div>
+          <div><strong>2. Join the service queue</strong></div>
+          <div><strong>3. Follow request, quote, and payment updates</strong></div>
         </section>
 
         <div className="customer-product-results">

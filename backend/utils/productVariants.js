@@ -155,7 +155,9 @@ function getVariantStockTotals(variants = []) {
 
 function serializePublicVariants(variants = []) {
   return variants.map((variant) => {
-    const available = Math.max(0, Number(variant.stock || 0) - Number(variant.reservedQty || 0));
+    const physicalStock = Number(variant.stock || 0);
+    const reservedQty = Number(variant.reservedQty || 0);
+    const available = Math.max(0, physicalStock - reservedQty);
     const imageUrl = variant.imageUrl || '';
     return {
       _id: variant._id,
@@ -167,6 +169,7 @@ function serializePublicVariants(variants = []) {
       price: variant.price,
       stock: available,
       availableStock: available,
+      availabilityStatus: available > 0 ? 'available' : physicalStock > 0 ? 'reserved' : 'out-of-stock',
       image: imageUrl,
       imageUrl
     };

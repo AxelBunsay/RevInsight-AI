@@ -21,10 +21,10 @@ const {
 } = require("../utils/paymentReceipt");
 const { createPaymentDecisionNotification } = require("../utils/paymentNotifications");
 const { calculateServicePayment, getServicePaymentSummary } = require("../utils/servicePayment");
+const { PAID_SERVICE_STATUSES, isEligibleCompletedService } = require("../utils/serviceRevenueEligibility");
 const { serializeSlotBooking } = require('../utils/serviceSlotCapacity');
 const EXPIRY_BATCH_SIZE = 200;
 const MAX_EXPIRY_ROUNDS = 20;
-const PAID_SERVICE_STATUSES = ["Confirmed", "Paid at shop"];
 const UNPAID_BOOKING_EXPIRY_STATUSES = ["pending", "assigned", "confirmed", "accepted"];
 const hasServicePaymentToResolve = (request) => {
   const hasSnapshot = request.downPaymentPercent !== undefined
@@ -79,8 +79,7 @@ const mechanicAcceptJob = async (req, res) => {
 };
 
 const syncCompletedServiceBusinessRecord = async (serviceRequest, session = null) => {
-  if (!serviceRequest || serviceRequest.status !== "completed"
-    || (serviceRequest.quoteCheckout !== 'pay-at-shop' && !PAID_SERVICE_STATUSES.includes(serviceRequest.paymentStatus))) return null;
+  if (!isEligibleCompletedService(serviceRequest)) return null;
 
   const userQuery = User.findById(serviceRequest.user);
   const mechanicQuery = Mechanic.findById(
@@ -201,7 +200,7 @@ const transitionServiceRequestStatus = async ({
       }
       if (status === "declined" && PAID_SERVICE_STATUSES.includes(request.paymentStatus)
         && hasServicePaymentToResolve(request)) {
-        throw Object.assign(new Error("An admin must record the refund decision before this paid booking can be declined."), { status: 409 });
+        throw Object.assign(new Error("An admin must record the refund decision before this paid service request can be declined."), { status: 409 });
       }
       if (startTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime)) {
         throw Object.assign(new Error("Start time must use 24-hour HH:mm format."), { status: 400 });
@@ -257,10 +256,10 @@ const transitionServiceRequestStatus = async ({
       }
       if (result.user && ["assigned", "accepted", "in-progress", "completed"].includes(status)) {
         const notificationCopy = {
-          assigned: ["service_job_accepted", "A mechanic accepted your service booking."],
-          accepted: ["service_job_accepted", "Your mechanic accepted your service booking."],
-          "in-progress": ["service_job_started", "Work on your service booking has started."],
-          completed: ["service_job_completed", "Your service booking is complete."]
+          assigned: ["service_job_accepted", "A mechanic accepted your service request."],
+          accepted: ["service_job_accepted", "Your mechanic accepted your service request."],
+          "in-progress": ["service_job_started", "Work on your service request has started."],
+          completed: ["service_job_completed", "Your service request is complete."]
         }[status];
         await Notification.create([{
           audience: "customer",
@@ -356,6 +355,10 @@ const customerServiceRequestPayload = (request) => {
   delete value.paymentProofPublicId;
   delete value.paymentProofUrl;
   delete value.paymentSubmissions;
+  value.usedMaterials = (value.usedMaterials || []).map((material) => {
+    const { recordedBy, recordedByRole, reversedBy, ...customerMaterial } = material;
+    return customerMaterial;
+  });
   return value;
 };
 
@@ -364,7 +367,7 @@ const submitServicePayment = async (req, res) => {
   let session;
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
-      return res.status(404).json({ message: "Service booking not found." });
+      return res.status(404).json({ message: "Service request not found." });
     }
     const reference = validateReference(req.body?.reference);
     validateReceipt(req.file);
@@ -380,22 +383,22 @@ const submitServicePayment = async (req, res) => {
       _id: req.params.id,
       $or: [{ user: req.user.userId }, { customerId: req.user.userId }]
     });
-    if (!request) return res.status(404).json({ message: "Service booking not found." });
+    if (!request) return res.status(404).json({ message: "Service request not found." });
     if (["cancelled", "declined", "completed"].includes(request.status)) {
-      return res.status(409).json({ message: "Payment cannot be submitted for a closed booking." });
+      return res.status(409).json({ message: "Payment cannot be submitted for a closed service request." });
     }
     if (getServicePaymentSummary(request).downPaymentAmount <= 0) {
-      return res.status(409).json({ message: "No upfront payment is required for this booking." });
+      return res.status(409).json({ message: "No upfront payment is required for this service request." });
     }
     if (request.paymentMethod === 'Cash' || ['awaiting','pay-at-shop'].includes(request.quoteCheckout)) return res.status(409).json({ message:'GCash checkout is required before submitting payment.' });
     const submissionTime = new Date();
     const paymentDeadline = request.paymentDueAt
       || new Date(new Date(request.createdAt || submissionTime).getTime() + settings.pendingPaymentHours * 60 * 60 * 1000);
     if (paymentDeadline <= submissionTime) {
-      return res.status(409).json({ message: "The payment deadline passed. Create a new booking to continue." });
+      return res.status(409).json({ message: "The payment deadline passed. Submit a new service request to continue." });
     }
     if ((request.paymentStatus || "Payment Pending") !== "Payment Pending") {
-      return res.status(409).json({ message: "Payment can only be submitted for a booking awaiting payment." });
+      return res.status(409).json({ message: "Payment can only be submitted for a service request awaiting payment." });
     }
 
     uploadedReceipt = await uploadReceipt(req.file);
@@ -418,7 +421,7 @@ const submitServicePayment = async (req, res) => {
           ]
         }]
       }).session(session);
-      if (!current) throw Object.assign(new Error("Payment can only be submitted for a booking awaiting payment."), { status: 409 });
+      if (!current) throw Object.assign(new Error("Payment can only be submitted for a service request awaiting payment."), { status: 409 });
       const submittedAt = new Date();
       await claimPaymentReference({ reference, recordType: "service", recordId: current._id, session });
       current.code = current.code || `SRV-${String(current._id).slice(-6).toUpperCase()}`;
@@ -471,7 +474,7 @@ const reviewServicePayment = async (req, res) => {
   let session;
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
-      return res.status(404).json({ message: "Service booking not found." });
+      return res.status(404).json({ message: "Service request not found." });
     }
     const confirmed = req.method === "POST" && req.path.endsWith("/confirm-payment");
     const reason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
@@ -483,7 +486,7 @@ const reviewServicePayment = async (req, res) => {
     let serviceRequest;
     await session.withTransaction(async () => {
       serviceRequest = await ServiceRequest.findById(req.params.id).session(session);
-      if (!serviceRequest) throw Object.assign(new Error("Service booking not found."), { status: 404 });
+      if (!serviceRequest) throw Object.assign(new Error("Service request not found."), { status: 404 });
       if (serviceRequest.paymentStatus !== "Payment Submitted") {
         throw Object.assign(new Error("Only submitted payments can be reviewed."), { status: 409 });
       }
@@ -543,7 +546,7 @@ const collectCashDeposit = async (req, res) => {
       _id: req.params.id, queueKey: { $exists: true }, paymentMethod: 'Cash', paymentStatus: 'Payment Pending',
       status: { $in: ['pending','assigned','confirmed','accepted'] }, paymentDueAt: { $gt: new Date() }
     }).session(session);
-    if (!booking) throw Object.assign(new Error('No pending cash deposit for this booking.'), { status: 409 });
+    if (!booking) throw Object.assign(new Error('No pending cash deposit for this service request.'), { status: 409 });
     const before = auditSnapshot(booking);
     booking.paymentStatus = 'Confirmed';
     booking.amountPaid = booking.downPaymentAmount;
@@ -560,7 +563,7 @@ const markServicePaidAtShop = async (req, res) => {
   let session;
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
-      return res.status(400).json({ message: "Invalid service booking ID." });
+      return res.status(400).json({ message: "Invalid service request ID." });
     }
     session = await mongoose.startSession();
     let serviceRequest;
@@ -577,7 +580,7 @@ const markServicePaidAtShop = async (req, res) => {
         }
       ).session(session);
       if (!serviceRequest) {
-        throw Object.assign(new Error("Only an active booking awaiting payment or balance collection can be marked paid at the shop."), { status: 409 });
+        throw Object.assign(new Error("Only an active service request awaiting payment or balance collection can be marked paid at the shop."), { status: 409 });
       }
       serviceRequest.paymentStatus = "Paid at shop";
       if (!serviceRequest.queueKey) serviceRequest.paymentMethod = "Paid at shop";
@@ -613,7 +616,7 @@ const assignMechanic = async (req, res) => {
   try {
     const { requestId, mechanicId } = req.body;
     if (!mongoose.Types.ObjectId.isValid(requestId) || !mongoose.Types.ObjectId.isValid(mechanicId)) {
-      return res.status(400).json({ message: 'Choose a valid booking and mechanic.' });
+      return res.status(400).json({ message: 'Choose a valid service request and mechanic.' });
     }
     const mechanic = await Mechanic.findOne({
       _id: mechanicId,
@@ -657,7 +660,7 @@ const assignMechanic = async (req, res) => {
         audience: 'mechanic',
         mechanicId,
         type: 'service_booking_assigned',
-        message: `Service booking assigned: ${serviceRequest.serviceType}. Date: ${serviceDate}, time: ${serviceRequest.startTime || 'time not set'}. Customer: ${customerName}. Labor-only: ${serviceRequest.partsSource === 'customer' ? 'Yes' : 'No'}.`,
+        message: `Service request assigned: ${serviceRequest.code || 'Service request'} · ${serviceRequest.serviceType}. ${serviceDate === 'Service queue' ? 'Service queue; date not confirmed' : `Legacy schedule: ${serviceDate}, time: ${serviceRequest.startTime || 'not set'}`}. Customer: ${customerName}. Labor-only: ${serviceRequest.partsSource === 'customer' ? 'Yes' : 'No'}.`,
         link: '/mechanic/jobs',
         recordId: serviceRequest._id,
         recordType: 'service'
@@ -1053,7 +1056,7 @@ const updateBookingStatus = async (req, res) => {
       return res.status(400).json({ message: "Invalid service request ID." });
     }
     if (status === "completed") {
-      return res.status(400).json({ message: "Only the assigned mechanic can complete a booking." });
+      return res.status(400).json({ message: "Only the assigned mechanic can complete this service request." });
     }
     if (!Object.values(serviceAdminStatusTransitions).flat().includes(status)) {
       return res.status(400).json({ message: "Invalid booking status" });
@@ -1065,7 +1068,7 @@ const updateBookingStatus = async (req, res) => {
       serviceRequest = await ServiceRequest.findById(requestId).session(session);
       if (!serviceRequest) throw Object.assign(new Error("Service request not found"), { status: 404 });
       if (serviceRequest.status === "completed") {
-        throw Object.assign(new Error("A completed booking cannot be changed."), { status: 409 });
+        throw Object.assign(new Error("A completed service request cannot be changed."), { status: 409 });
       }
       if (!serviceAdminStatusTransitions[serviceRequest.status]?.includes(status)) {
         throw Object.assign(new Error(`Cannot change status from ${serviceRequest.status} to ${status}`), { status: 400 });
@@ -1107,11 +1110,11 @@ const updateBookingStatus = async (req, res) => {
         await BusinessRecord.deleteOne({ recordType: "service", sourceId: serviceRequest._id }, { session });
       }
     });
-    res.status(200).json({ message: "Booking status updated", serviceRequest });
+    res.status(200).json({ message: "Service request status updated", serviceRequest });
   } catch (error) {
     if (error.status) return res.status(error.status).json({ message: error.message });
     console.error("[updateBookingStatus] error", error);
-    res.status(500).json({ message: "Failed to update booking status. Please try again." });
+    res.status(500).json({ message: "Failed to update service request status. Please try again." });
   } finally {
     if (session) await session.endSession();
   }
@@ -1188,7 +1191,7 @@ const checkoutQuote = async (req, res) => {
     let booking;
     await session.withTransaction(async () => {
       booking = await ServiceRequest.findOne({ _id:req.params.id, user:req.user.userId }).session(session);
-      if (!booking) throw Object.assign(new Error('Booking not found.'), { status:404 });
+      if (!booking) throw Object.assign(new Error('Service request not found.'), { status:404 });
       if (booking.quoteStatus !== 'accepted' || amount !== booking.quotedPrice || amount !== booking.totalAmount ||
           !(amount > 0) || ['cancelled','declined'].includes(booking.status)) {
         throw Object.assign(new Error('The accepted quote is no longer available at this price.'), { status:409 });
@@ -1216,7 +1219,7 @@ const checkoutQuote = async (req, res) => {
       booking.status = booking.queueKey && booking.paymentStatus === 'Payment Pending' ? 'assigned' : 'confirmed';
       const settings = await ReservationSettings.getDefaults();
       booking.paymentDueAt = (booking.queueKey || method === 'GCash') && booking.downPaymentAmount > 0 ? new Date(Date.now()+settings.pendingPaymentHours*3600000) : null;
-      booking.statusHistory.push({status:booking.status,timestamp:new Date(),note:'Customer completed quote checkout.'});
+      booking.statusHistory.push({status:booking.status,timestamp:new Date(),note:'Customer completed service request quote checkout.'});
       await booking.save({session});
       await Notification.create([{audience:'admin',type:'service_quote_checkout',recordType:'service',recordId:booking._id,
         link:'/admin/transactions?type=services',message:[booking.serviceType,owner.firstName+' '+owner.lastName,'PHP '+amount.toFixed(2),dateKey,booking.startTime,method,booking.paymentStatus].join(' | ')}],{session});
@@ -1280,10 +1283,10 @@ const respondToServiceQuote = async (req, res) => {
   try {
     await session.withTransaction(async () => {
       request = await ServiceRequest.findById(req.params.id).session(session);
-      if (!request) throw Object.assign(new Error('Service booking not found.'), { status: 404 });
+      if (!request) throw Object.assign(new Error('Service request not found.'), { status: 404 });
       if (String(request.user) !== String(req.user.userId)
         && String(request.customerId) !== String(req.user.userId)) {
-        throw Object.assign(new Error('Service booking not found.'), { status: 404 });
+        throw Object.assign(new Error('Service request not found.'), { status: 404 });
       }
       const expectedStatus = action === 'cancel' ? 'quote_requested' : 'quoted';
       if (request.quoteStatus !== expectedStatus) {
@@ -1379,7 +1382,7 @@ const rateServiceRequest = async (req, res) => {
   const { id } = req.params;
   const rating = req.body?.rating;
   if (!mongoose.Types.ObjectId.isValid(id)) {
-    return res.status(404).json({ message: 'Service booking not found.' });
+    return res.status(404).json({ message: 'Service request not found.' });
   }
   if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
     return res.status(400).json({ message: 'Rating must be a whole number from 1 to 5.' });
@@ -1400,7 +1403,7 @@ const rateServiceRequest = async (req, res) => {
         _id: id,
         $or: [{ user: req.user.userId }, { customerId: req.user.userId }]
       }).session(session);
-      if (!request) throw Object.assign(new Error('Service booking not found.'), { status: 404 });
+      if (!request) throw Object.assign(new Error('Service request not found.'), { status: 404 });
       if (request.status !== 'completed') {
         throw Object.assign(new Error('You can rate a mechanic only after the service is completed.'), { status: 400 });
       }

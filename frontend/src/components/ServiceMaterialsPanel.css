@@ -1,0 +1,123 @@
+.service-materials-panel {
+  margin-top: 16px;
+  padding: 14px;
+  border: 1px solid #e6ddd5;
+  border-radius: 10px;
+  background: #fffdfa;
+}
+
+.service-materials-panel h3 {
+  margin: 0 0 10px;
+  color: #302820;
+  font-size: 15px;
+}
+
+.service-materials-empty,
+.service-materials-note {
+  margin: 6px 0 12px;
+  color: #746b64;
+  font-size: 12px;
+}
+
+.service-materials-list {
+  display: grid;
+  gap: 7px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.service-materials-list li {
+  display: grid;
+  gap: 3px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: #f7f3ef;
+  color: #302820;
+  font-size: 12px;
+}
+
+.service-materials-list small {
+  color: #746b64;
+}
+
+.service-material-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  align-items: end;
+  gap: 9px;
+  margin: 10px 0;
+  padding: 10px;
+  border: 1px solid #eee5de;
+  border-radius: 8px;
+}
+
+.service-material-row label,
+.service-material-reason {
+  display: grid;
+  gap: 4px;
+  color: #554a42;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.service-material-row input,
+.service-material-row select,
+.service-material-reason input {
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 8px;
+  border: 1px solid #d9cec4;
+  border-radius: 6px;
+  background: white;
+  color: #302820;
+}
+
+.service-material-row .service-material-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+}
+
+.service-material-row .service-material-checkbox input {
+  width: auto;
+  min-height: auto;
+}
+
+.service-material-row > small {
+  color: #746b64;
+  font-size: 10px;
+}
+
+.service-material-panel button,
+.service-materials-panel button {
+  min-height: 32px;
+  margin: 4px 6px 4px 0;
+  padding: 6px 10px;
+  border: 1px solid #d9cec4;
+  border-radius: 6px;
+  background: white;
+  color: #47382e;
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.service-materials-panel button:disabled {
+  cursor: wait;
+  opacity: .6;
+}
+
+.service-material-reason {
+  margin-top: 9px;
+}
+
+.service-materials-error {
+  color: #a52b23;
+  font-size: 12px;
+}
+
+@media (max-width: 600px) {
+  .service-material-row { grid-template-columns: 1fr; }
+}

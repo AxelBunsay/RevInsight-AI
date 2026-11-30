@@ -25,6 +25,8 @@ function getCustomerDocumentTitle(title) {
     Cart: "Cart | Manoy's Motorcycle",
     'My purchases': "My purchases | Manoy's Motorcycle",
     'My Purchases': "My purchases | Manoy's Motorcycle",
+    'My Service Requests': "My Service Requests | Manoy's Motorcycle",
+    'Purchases & Service Requests': "Purchases & Service Requests | Manoy's Motorcycle",
     'My Reservations': "My purchases | Manoy's Motorcycle",
     Account: "Account | Manoy's Motorcycle",
     Profile: "Account | Manoy's Motorcycle"
@@ -43,6 +45,7 @@ export function CustomerAccountMenu({ isOpen, onSelect, onSignOut, canSignOut = 
       <div className="customer-account-menu" role="menu" aria-label="Account options">
         {canSignOut && <>
           <Link role="menuitem" to="/customer/profile" onClick={onSelect}>My profile</Link>
+          <Link role="menuitem" to="/my-purchases?tab=services" onClick={onSelect}>My service requests</Link>
           <Link role="menuitem" to="/my-purchases?tab=all" onClick={onSelect}>My purchases</Link>
           <div className="customer-account-menu-divider" role="separator" />
           <button type="button" className="customer-account-menu-signout" role="menuitem" onClick={() => { onSelect?.(); onSignOut?.(); }}>Sign out</button>
@@ -250,7 +253,11 @@ export function CustomerHeader() {
       </button>
       </div>
       <nav ref={menuRef} id="customer-navigation" aria-label="Customer navigation" className={`customer-nav${isMenuOpen ? ' is-open' : ''}`}>
-      {!hasCustomerAccount && <Link onClick={closeNavigation} className={isHomePage ? 'active' : ''} aria-current={isHomePage ? 'page' : undefined} to="/">Home</Link>}
+      {!hasCustomerAccount && <>
+        <Link onClick={closeNavigation} className={isHomePage ? 'active' : ''} aria-current={isHomePage ? 'page' : undefined} to="/">Home</Link>
+        <Link onClick={closeNavigation} className={isShopPage ? 'active' : ''} aria-current={isShopPage ? 'page' : undefined} to="/customer/shop">Shop</Link>
+        <Link onClick={closeNavigation} className={isServicesPage ? 'active' : ''} aria-current={isServicesPage ? 'page' : undefined} to="/customer/services">Services</Link>
+      </>}
       {hasCustomerAccount && <>
         <Link onClick={closeNavigation} className={isShopPage ? 'active' : ''} aria-current={isShopPage ? 'page' : undefined} to="/customer/shop">Shop</Link>
         <Link onClick={closeNavigation} className={isServicesPage ? 'active' : ''} aria-current={isServicesPage ? 'page' : undefined} to="/customer/services">Services</Link>

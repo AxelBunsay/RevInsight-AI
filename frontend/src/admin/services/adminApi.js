@@ -342,6 +342,8 @@ export const adminApi = {
     const suffix = params.toString() ? `?${params.toString()}` : '';
     return request(`/api/service-requests${suffix}`);
   },
+  getServiceMaterialInventory: () => request('/api/service-requests/materials/inventory'),
+  saveServiceMaterials: (id, body) => request(`/api/service-requests/${encodeURIComponent(id)}/materials`, { method: 'PUT', body: JSON.stringify(body) }),
   getServiceReplacementMechanics: (requestId) => request(`/api/service-requests/${requestId}/replacements`),
   getPosInventory: getInventoryItems,
   walkIn: (suffix = '', body) => request('/api/dashboard/walk-ins' + suffix, body === undefined ? {} : { method: 'POST', body: body instanceof FormData ? body : JSON.stringify(body) }),

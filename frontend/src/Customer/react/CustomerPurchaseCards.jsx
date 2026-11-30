@@ -25,7 +25,7 @@ function itemName(item) {
 function serviceName(booking, prototype) {
   return prototype
     ? booking.name
-    : formatServiceName(booking.serviceType || 'Service booking', booking.units, booking.unitLabel);
+    : formatServiceName(booking.serviceType || 'Service request', booking.units, booking.unitLabel);
 }
 
 function serviceReference(booking, prototype) {
@@ -107,8 +107,23 @@ export function ServiceBookingCard({
     && booking.balanceDue !== undefined && booking.balanceDue !== null;
   const total = prototype ? serviceTotal(booking, true)
     : booking.quoteStatus === 'quoted' ? Number(booking.quotedPrice || 0) : payment.totalAmount;
-  const paid = hasPaymentSnapshot ? payment.amountPaid : total;
-  const balance = booking.quoteCheckout === 'pay-at-shop' ? total - paid : hasPaymentSnapshot ? payment.balanceDue : 0;
+  const recordedPaid = prototype ? total : payment.amountPaid;
+  const paymentStatus = booking.paymentStatus || 'Payment Pending';
+  const pendingPayment = ['Payment Pending', 'Payment Submitted'].includes(paymentStatus);
+  const paymentStatusConflict = !prototype && (
+    recordedPaid > total + 0.01
+    || total > 0 && recordedPaid >= total && !['Confirmed', 'Paid at shop'].includes(paymentStatus)
+  );
+  const paid = paymentStatusConflict && pendingPayment ? 0 : recordedPaid;
+  const expectedBalance = Math.max(0, hasPaymentSnapshot && pendingPayment
+    ? total - payment.downPaymentAmount
+    : total - paid);
+  const paymentSnapshotConflict = !prototype && hasPaymentSnapshot
+    && Math.abs(payment.balanceDue - expectedBalance) >= 0.01;
+  const paymentNeedsReview = paymentSnapshotConflict || paymentStatusConflict;
+  const balance = paymentNeedsReview || booking.quoteCheckout === 'pay-at-shop' || !hasPaymentSnapshot
+    ? expectedBalance
+    : payment.balanceDue;
   const mechanicFee = Number(booking.mechanicFeeTotal || 0);
   const servicePrice = booking.quoteStatus === 'accepted' ? Number(booking.quotedPrice || total)
     : booking.servicePriceTotal === undefined
@@ -120,11 +135,11 @@ export function ServiceBookingCard({
       <div>
         <span className="customer-cart-item-kind">
           {showType && <span className="customer-purchase-type">Service</span>}
-          SERVICE BOOKING · {reference}
+          SERVICE REQUEST · {reference}
         </span>
         {booking.partsSource === 'customer' && <span className="customer-parts-source-tag">Own parts</span>}
         <h2>{serviceName(booking, prototype)}</h2>
-        <p>{!prototype && booking.pricePerUnit ? `${serviceUnitSummary(booking.units || 1, booking.unitLabel)} · ` : ''}{booking.queueKey ? 'Service queue' : formatDate(date)}{bookingTime ? ` · ${bookingTime}` : ''}{booking.vehicle ? ` · ${booking.vehicle}` : ''}</p>
+        <p>{!prototype && booking.pricePerUnit ? `${serviceUnitSummary(booking.units || 1, booking.unitLabel)} · ` : ''}{booking.queueKey ? 'Service queue · no service date confirmed' : date ? `Legacy schedule: ${formatDate(date)} · not guaranteed` : 'Service date to be confirmed'}{!booking.queueKey && bookingTime ? ` · ${bookingTime}` : ''}{booking.vehicle ? ` · ${booking.vehicle}` : ''}</p>
         {!prototype && booking.description && <p>{booking.description}</p>}
         {!prototype && booking.quoteStatus && booking.customerPartsNote && <p><strong>Parts you will bring:</strong> {booking.customerPartsNote}</p>}
         {showType && !prototype && <small className="customer-purchase-date">Created {formatDate(booking.createdAt)}</small>}
@@ -133,6 +148,11 @@ export function ServiceBookingCard({
     </div>
     {booking.queueKey && booking.status !== 'cancelled' && booking.paymentStatus === 'Payment Pending' && booking.paymentDueAt && <p>Pay by {new Date(booking.paymentDueAt).toLocaleString('en-PH')}</p>}
     {booking.quoteCheckout && <small>{booking.paymentStatus === 'Payment Pending' && booking.quoteCheckout === 'pay-at-shop' ? 'Payment due' : booking.paymentStatus}</small>}
+    {paymentNeedsReview && <p className="customer-error" role="alert">
+      {paymentSnapshotConflict
+        ? `Payment summary needs review: recorded balance ${serviceMoney(payment.balanceDue)} differs from the calculated balance ${serviceMoney(expectedBalance)}.`
+        : `Payment status (${paymentStatus}) conflicts with the recorded paid amount ${serviceMoney(recordedPaid)}. Please check this service request with the shop.`}
+    </p>}
     {!quotePending && <p className="customer-service-booking-price-line">
       {booking.quoteStatus === 'accepted'
         ? `Labor quote ${serviceMoney(servicePrice)}`
@@ -151,7 +171,7 @@ export function ServiceBookingCard({
         <span>Balance due <strong>{serviceMoney(balance)}</strong></span>
       </div>}
     <div className="customer-reservation-card-bottom customer-service-booking-card-bottom">
-      <Link to={`/customer/reservations/${pathId}`}>View booking <span aria-hidden="true">→</span></Link>
+      <Link to={`/customer/reservations/${pathId}`}>View service request <span aria-hidden="true">→</span></Link>
     </div>
   </article>;
 }
