@@ -4,6 +4,7 @@ import { adminApi } from '../../services/adminApi';
 import NotificationDropdown from '../../../components/NotificationDropdown';
 import NotificationContent from '../../../components/NotificationContent';
 import { clearNotificationList } from '../../../utils/notificationActions';
+import { getAdminNotificationDestination } from './adminNotificationDestination';
 
 function AdminNotifications() {
   const navigate = useNavigate();
@@ -48,12 +49,7 @@ function AdminNotifications() {
       setNotifications((current) => current.map((item) => item._id === notification._id ? { ...item, read: true } : item));
       setUnreadCount((count) => notification.read ? count : Math.max(0, count - 1));
       setIsOpen(false);
-      if (notification.type === 'low_stock' || notification.type === 'out_of_stock') {
-        navigate('/admin/inventory');
-        return;
-      }
-      const tab = notification.recordType === 'service' ? 'services' : 'items';
-      navigate(`/admin/transactions?type=${tab}&review=${notification.recordId}`);
+      navigate(getAdminNotificationDestination(notification));
     } catch (markError) {
       setError(markError.message || 'Notification could not be opened.');
     }

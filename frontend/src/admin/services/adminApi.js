@@ -387,7 +387,7 @@ export const adminApi = {
   updateService: (id, service) => request(`/api/admin/services/${id}`, { method: 'PUT', body: JSON.stringify(service) }),
   deleteService: (id) => request(`/api/admin/services/${id}`, { method: 'DELETE' }),
   confirmServiceRequest: (requestId, mechanicId) => request('/api/service-requests/assign', { method: 'PUT', body: JSON.stringify({ requestId, mechanicId }) }),
-  reassignServiceRequest: (requestId, mechanicId, reason) => request('/api/service-requests/reassign', { method: 'PUT', body: JSON.stringify({ requestId, mechanicId, reason }) }),
+  reassignServiceRequest: (requestId, mechanicId, reason, assignmentVersion) => request('/api/service-requests/reassign', { method: 'PUT', body: JSON.stringify({ requestId, mechanicId, reason, assignmentVersion }) }),
   proposeServiceReschedule: (requestId, scheduledDate, startTime) => request(`/api/service-requests/${requestId}/schedule/propose`, { method: 'POST', body: JSON.stringify({ scheduledDate, startTime }) }),
   confirmServiceAttendance: (requestId) => request(`/api/service-requests/${requestId}/attendance/admin-confirm`, { method: 'POST', body: JSON.stringify({}) }),
   updateAdminServiceRequestStatus: (requestId, status, details = {}) => request('/api/service-requests/status/admin', { method: 'PUT', body: JSON.stringify({ requestId, status, ...details }) })

@@ -17,6 +17,7 @@ const BusinessRecord = require('../../../models/businessRecord');
 const Mechanic = require('../../../models/mechanic');
 const MechanicSchedule = require('../../../models/mechanicSchedule');
 const Notification = require('../../../models/notification');
+const NotificationOutbox = require('../../../models/notificationOutbox');
 const Order = require('../../../models/orderingModels/order');
 const PaymentReference = require('../../../models/paymentReference');
 const PendingUser = require('../../../models/pendingUser');
@@ -38,6 +39,7 @@ const models = [
   Mechanic,
   MechanicSchedule,
   Notification,
+  NotificationOutbox,
   Order,
   PaymentReference,
   PendingUser,
@@ -181,6 +183,7 @@ module.exports = {
   Mechanic,
   MechanicSchedule,
   Notification,
+  NotificationOutbox,
   Order,
   PaymentReference,
   PendingUser,

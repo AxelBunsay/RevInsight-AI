@@ -26,6 +26,13 @@ export default function MechanicDashboard() {
 
   useEffect(() => {
     let active = true;
+    const refreshJobs = () => getMechanicJobs()
+      .then((jobsResult) => {
+        if (!active) return;
+        setJobs(jobsResult.jobs || []);
+        setAvailableJobs(jobsResult.availableJobs || []);
+      })
+      .catch((loadError) => { if (active) setError(loadError.message || 'Mechanic assignments could not be refreshed.'); });
     Promise.all([getMechanicProfile(), getMechanicJobs(), api.getMechanicSchedule()])
       .then(async ([profileResult, jobsResult, scheduleResult]) => {
         const statsResult = await api.getMechanicStats(profileResult.mechanic.id);
@@ -37,7 +44,8 @@ export default function MechanicDashboard() {
         setStats(statsResult);
       })
       .catch((loadError) => { if (active) setError(loadError.message || 'Dashboard could not be loaded.'); });
-    return () => { active = false; };
+    const refresh = window.setInterval(refreshJobs, 30000);
+    return () => { active = false; window.clearInterval(refresh); };
   }, []);
 
   const changeAvailability = async (availabilityStatus) => {

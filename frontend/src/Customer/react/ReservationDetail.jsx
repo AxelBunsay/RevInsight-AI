@@ -73,6 +73,22 @@ export default function ReservationDetail() {
   }, [reservationId, serviceReservation]);
 
   useEffect(() => {
+    if (!serviceBooking?._id) return undefined;
+    let active = true;
+    const refreshServiceBooking = async () => {
+      try {
+        const response = await api.getCustomerServiceRequests();
+        const current = (response.requests || []).find((request) => request._id === serviceBooking._id);
+        if (active && current) setServiceBooking(current);
+      } catch (refreshError) {
+        if (active) setError(refreshError.message || 'Service details could not be refreshed.');
+      }
+    };
+    const timer = window.setInterval(refreshServiceBooking, 30000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [serviceBooking?._id]);
+
+  useEffect(() => {
     if (!reservation?.paymentDueAt || reservation.status !== 'Pending Down Payment') return undefined;
     expiryChecked.current = false;
     const updateCountdown = () => {

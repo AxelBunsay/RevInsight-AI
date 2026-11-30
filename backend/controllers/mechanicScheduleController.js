@@ -9,7 +9,7 @@ const { activeStatuses, getManilaAssignmentStart } = require('../utils/mechanicS
 const dateOnly = (value) => parseManilaDate(value);
 const actorIdFor = (req) => req.admin?.id || req.user?.userId || req.user?.id;
 
-async function createAdminAlert({ dedupeKey, recordId, message, link = '/admin/service-requests' }) {
+async function createAdminAlert({ dedupeKey, recordId, message, link = `/admin/service-requests?requestId=${recordId}` }) {
   try {
     await Notification.updateOne({ dedupeKey }, {
       $setOnInsert: {
@@ -270,6 +270,7 @@ async function respondToScheduleChange(req, res) {
         request.scheduledDate = replacement.scheduledDate;
         request.startTime = replacement.startTime;
         request.endTime = replacement.endTime;
+        request.assignmentVersion = Number(request.assignmentVersion || 0) + 1;
         request.attendance = { confirmationStatus: 'unconfirmed' };
         request.scheduleChange.status = 'accepted';
       } else {
@@ -332,6 +333,7 @@ module.exports = {
   getMySchedule,
   listAdminSchedule,
   overrideScheduleEntry,
+  createAdminAlert,
   processAttendanceAlerts,
   respondToScheduleChange,
   reviewScheduleEntry,

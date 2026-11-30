@@ -1,5 +1,6 @@
 const Mechanic = require('../models/mechanic');
 const ServiceRequest = require('../models/serviceRequest');
+const { createAdminAlert } = require('./mechanicScheduleController');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 
@@ -256,6 +257,18 @@ const updateProfile = async (req, res) => {
       update,
       { new: true, runValidators: true }
     );
+    if (availabilityStatus === 'on-leave') {
+      const activeRequests = await ServiceRequest.find({
+        $or: [{ mechanic: mechanic._id }, { mechanicId: mechanic._id }],
+        status: { $in: ['pending', 'assigned', 'confirmed', 'accepted', 'in-progress'] }
+      }).select('_id serviceType scheduledDate startTime');
+      const eventVersion = mechanic.availabilityUpdatedAt?.getTime() || mechanic.updatedAt.getTime();
+      await Promise.all(activeRequests.map((request) => createAdminAlert({
+        dedupeKey: `mechanic-status-unavailable:${mechanic._id}:${eventVersion}:${request._id}`,
+        recordId: request._id,
+        message: `${request.serviceType} on ${request.scheduledDate ? new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeZone: 'Asia/Manila' }).format(request.scheduledDate) : 'the service queue'}${request.startTime ? ` at ${request.startTime}` : ''}: assigned mechanic is on leave. Review and reassign or contact the customer.`
+      })));
+    }
 
     res.status(200).json({
       message: 'Profile updated successfully',

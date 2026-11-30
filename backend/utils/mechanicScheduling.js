@@ -19,14 +19,13 @@ function serviceRequiresSpecialization(serviceRequest) {
 }
 
 async function validateScheduledMechanicAssignment(mechanic, serviceRequest, session) {
-  if (!serviceRequest.scheduledDate) return;
-  const day = getManilaDayRange(serviceRequest.scheduledDate);
-  if (!day) throw Object.assign(new Error('Scheduled date is invalid.'), { status: 400 });
-
   const requiredSpecialization = serviceRequiresSpecialization(serviceRequest);
   if (requiredSpecialization && !['general', requiredSpecialization].includes(mechanic.specialization)) {
     throw Object.assign(new Error('Mechanic does not have the required service specialization.'), { status: 409 });
   }
+  if (!serviceRequest.scheduledDate) return;
+  const day = getManilaDayRange(serviceRequest.scheduledDate);
+  if (!day) throw Object.assign(new Error('Scheduled date is invalid.'), { status: 400 });
 
   let scheduleQuery = MechanicSchedule.exists({
     mechanicId: mechanic._id,
