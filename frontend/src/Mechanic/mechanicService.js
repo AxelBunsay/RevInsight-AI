@@ -3,6 +3,8 @@ import { clearAuthSession } from '../auth/authSession';
 
 export const loginMechanic = (credentials) => api.loginMechanic(credentials);
 export const getMechanicProfile = () => api.getMechanicProfile();
+export const getServiceMaterialInventory = () => api.getServiceMaterialInventory();
+export const saveServiceMaterials = (requestId, materials) => api.saveServiceMaterials(requestId, materials);
 export const getMechanicJobs = async () => {
   const [jobResponse, quoteResponse] = await Promise.all([
     api.getMechanicJobs(),

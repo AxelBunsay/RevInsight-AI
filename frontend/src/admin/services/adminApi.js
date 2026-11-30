@@ -56,6 +56,46 @@ function getUnitsSold(order) {
   return (order.items || []).reduce((sum, item) => sum + Number(item.quantity || 0), 0);
 }
 
+function getManilaQuarterKey(value) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Manila',
+    year: 'numeric',
+    month: '2-digit'
+  }).formatToParts(new Date(value));
+  const year = Number(parts.find((part) => part.type === 'year')?.value);
+  const month = Number(parts.find((part) => part.type === 'month')?.value);
+  return year && month ? `${year}-Q${Math.ceil(month / 3)}` : null;
+}
+
+export function summarizeConfirmedProductUnits(orders) {
+  const products = new Map();
+  (Array.isArray(orders) ? orders : []).filter(isConfirmed).forEach((order) => {
+    const quarterKey = getManilaQuarterKey(order.createdAt);
+    if (!quarterKey) return;
+    (order.items || []).forEach((item) => {
+      const quantity = Number(item.quantity || 0);
+      if (!Number.isFinite(quantity) || quantity <= 0) return;
+      const name = String(item.productName || item.name || 'Unidentified product');
+      const productId = String(item.productId || item._id || name.toLocaleLowerCase());
+      const key = `${quarterKey}:${productId}`;
+      const product = products.get(key) || {
+        quarterKey,
+        productId,
+        name,
+        category: String(item.category || 'Uncategorized'),
+        quantity: 0
+      };
+      product.quantity += quantity;
+      products.set(key, product);
+    });
+  });
+  return [...products.values()].sort((left, right) =>
+    right.quarterKey.localeCompare(left.quarterKey)
+    || right.quantity - left.quantity
+    || left.name.localeCompare(right.name)
+  );
+}
+
 function percentChange(current, previous) {
   if (!previous) return current ? 100 : 0;
   return Number((((current - previous) / previous) * 100).toFixed(1));
@@ -80,9 +120,9 @@ function getChange(orders, valueOf, durationDays = 30) {
   );
 }
 
-function makeSeries(orders, period) {
-  const now = new Date();
+export function makeSeries(orders, period, now = new Date()) {
   const buckets = [];
+  const dateKey = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 
   if (period === 'daily') {
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -91,7 +131,7 @@ function makeSeries(orders, period) {
       start.setDate(today.getDate() - offset);
       const end = new Date(start);
       end.setDate(start.getDate() + 1);
-      buckets.push({ start, end, label: start.toLocaleDateString('en-PH', { weekday: 'short', timeZone: 'Asia/Manila' }) });
+      buckets.push({ start, end, key: dateKey(start), label: start.toLocaleDateString('en-PH', { weekday: 'short', timeZone: 'Asia/Manila' }) });
     }
   } else if (period === 'weekly') {
     const thisMonday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -101,24 +141,29 @@ function makeSeries(orders, period) {
       start.setDate(thisMonday.getDate() - offset * 7);
       const end = new Date(start);
       end.setDate(start.getDate() + 7);
-      buckets.push({ start, end, label: start.toLocaleDateString('en-PH', { month: 'short', day: 'numeric', timeZone: 'Asia/Manila' }) });
+      buckets.push({ start, end, key: dateKey(start), label: start.toLocaleDateString('en-PH', { month: 'short', day: 'numeric', timeZone: 'Asia/Manila' }) });
     }
   } else {
     const thisMonth = new Date(now.getFullYear(), now.getMonth(), 1);
     for (let offset = 11; offset >= 0; offset -= 1) {
       const start = new Date(thisMonth.getFullYear(), thisMonth.getMonth() - offset, 1);
       const end = new Date(start.getFullYear(), start.getMonth() + 1, 1);
-      buckets.push({ start, end, label: start.toLocaleDateString('en-PH', { month: 'short', timeZone: 'Asia/Manila' }) });
+      buckets.push({ start, end, key: `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}`, label: start.toLocaleDateString('en-PH', { month: 'short', timeZone: 'Asia/Manila' }) });
     }
   }
 
-  return buckets.map(({ start, end, label }) => ({
-    label,
-    value: orders.reduce((sum, order) => {
+  return buckets.map(({ start, end, key, label }) => {
+    const matchingOrders = orders.filter((order) => {
       const createdAt = new Date(order.createdAt);
-      return isConfirmed(order) && createdAt >= start && createdAt < end ? sum + getOrderRevenue(order) : sum;
-    }, 0)
-  }));
+      return isConfirmed(order) && createdAt >= start && createdAt < end;
+    });
+    return {
+      key,
+      label,
+      value: matchingOrders.length ? matchingOrders.reduce((sum, order) => sum + getOrderRevenue(order), 0) : null,
+      transactions: matchingOrders.length
+    };
+  });
 }
 
 async function getOrders() {
@@ -182,6 +227,7 @@ function makeDashboardData(stats, orders, inventory) {
       pendingTransactions: orders.filter((order) => String(order.status).toLowerCase() === 'pending').length,
       lowStock: inventoryHealth.low + inventoryHealth.out
     },
+    productUnits: summarizeConfirmedProductUnits(confirmedOrders),
     categories: sortedCategories,
     inventoryHealth
   };
@@ -277,6 +323,9 @@ export const adminApi = {
   getTransaction: (id) => request(`/api/dashboard/transactions/${id}`),
   updateTransaction: (id, transaction) => request(`/api/dashboard/transactions/${id}`, { method: 'PUT', body: JSON.stringify(transaction) }),
   getMechanics: () => request('/api/mechanics/all'),
+  getMechanicScheduleEntries: () => request('/api/mechanics/schedule/admin'),
+  reviewMechanicScheduleEntry: (id, status, note = '') => request(`/api/mechanics/schedule/${id}/review`, { method: 'POST', body: JSON.stringify({ status, note }) }),
+  overrideMechanicScheduleEntry: (id, note) => request(`/api/mechanics/schedule/${id}/override`, { method: 'POST', body: JSON.stringify({ note }) }),
   createMechanic: (mechanic) => request('/api/mechanics/create', { method: 'POST', body: JSON.stringify(mechanic) }),
   updateMechanic: (id, mechanic) => request(`/api/mechanics/${id}`, { method: 'PUT', body: JSON.stringify(mechanic) }),
   deleteMechanic: (id) => request(`/api/mechanics/${id}`, { method: 'DELETE' }),
@@ -293,6 +342,9 @@ export const adminApi = {
     const suffix = params.toString() ? `?${params.toString()}` : '';
     return request(`/api/service-requests${suffix}`);
   },
+  getServiceMaterialInventory: () => request('/api/service-requests/materials/inventory'),
+  saveServiceMaterials: (id, body) => request(`/api/service-requests/${encodeURIComponent(id)}/materials`, { method: 'PUT', body: JSON.stringify(body) }),
+  getServiceReplacementMechanics: (requestId) => request(`/api/service-requests/${requestId}/replacements`),
   getPosInventory: getInventoryItems,
   walkIn: (suffix = '', body) => request('/api/dashboard/walk-ins' + suffix, body === undefined ? {} : { method: 'POST', body: body instanceof FormData ? body : JSON.stringify(body) }),
   getServices: () => request('/api/admin/services', { cache: 'no-store' }),
@@ -337,6 +389,9 @@ export const adminApi = {
   updateService: (id, service) => request(`/api/admin/services/${id}`, { method: 'PUT', body: JSON.stringify(service) }),
   deleteService: (id) => request(`/api/admin/services/${id}`, { method: 'DELETE' }),
   confirmServiceRequest: (requestId, mechanicId) => request('/api/service-requests/assign', { method: 'PUT', body: JSON.stringify({ requestId, mechanicId }) }),
+  reassignServiceRequest: (requestId, mechanicId, reason, assignmentVersion) => request('/api/service-requests/reassign', { method: 'PUT', body: JSON.stringify({ requestId, mechanicId, reason, assignmentVersion }) }),
+  proposeServiceReschedule: (requestId, scheduledDate, startTime) => request(`/api/service-requests/${requestId}/schedule/propose`, { method: 'POST', body: JSON.stringify({ scheduledDate, startTime }) }),
+  confirmServiceAttendance: (requestId) => request(`/api/service-requests/${requestId}/attendance/admin-confirm`, { method: 'POST', body: JSON.stringify({}) }),
   updateAdminServiceRequestStatus: (requestId, status, details = {}) => request('/api/service-requests/status/admin', { method: 'PUT', body: JSON.stringify({ requestId, status, ...details }) })
 };
 

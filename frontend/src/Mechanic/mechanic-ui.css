@@ -103,6 +103,23 @@ html,body{width:100%;max-width:100%}
 .mechanic-login-spinner{width:15px;height:15px;border:2px solid #ffffff70;border-top-color:#fff;border-radius:50%;animation:mechanic-login-spin .7s linear infinite}
 .mechanic-login-card .mechanic-alert{margin:0;color:#ff888d;font-size:12px}
 @keyframes mechanic-login-spin{to{transform:rotate(360deg)}}
+
+.mechanic-schedule-form{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;padding:0 16px 14px}
+.mechanic-schedule-form label{display:grid;min-width:0;gap:5px;color:#53617a;font-size:10px;font-weight:700}
+.mechanic-schedule-form input,.mechanic-schedule-form select{width:100%;min-width:0;min-height:38px;padding:7px 8px;border:1px solid var(--line);border-radius:7px;background:white;color:var(--ink);font:inherit}
+.mechanic-schedule-reason{grid-column:span 2}
+.mechanic-schedule-form button{align-self:end;min-height:38px}
+.mechanic-schedule-list{display:grid;padding:0 16px 12px}
+.mechanic-schedule-row{display:flex;min-width:0;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.mechanic-schedule-row>div:first-child{display:grid;min-width:0;gap:3px}
+.mechanic-schedule-row strong{font-size:12px}
+.mechanic-schedule-row span,.mechanic-schedule-row small{color:var(--muted);font-size:11px;overflow-wrap:anywhere}
+.mechanic-attendance-status{flex:0 0 auto;padding:4px 8px;border-radius:20px;background:#fff0c9;color:#8b5e00!important;font-weight:700;text-transform:capitalize}
+.mechanic-attendance-status.is-approved,.mechanic-attendance-status.is-confirmed{background:#dff5e8;color:#167247!important}
+.mechanic-attendance-status.is-rejected,.mechanic-attendance-status.is-overridden{background:#f1f2f5;color:#667085!important}
+.mechanic-attendance-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
+.mechanic-attendance-actions button{min-height:34px;padding:6px 9px;font-size:10px}
+@media(max-width:767px){.mechanic-schedule-form{grid-template-columns:repeat(2,minmax(0,1fr));padding-right:11px;padding-left:11px}.mechanic-schedule-list{padding-right:11px;padding-left:11px}.mechanic-schedule-row{align-items:flex-start;flex-direction:column}.mechanic-attendance-actions{justify-content:flex-start}.mechanic-schedule-reason{grid-column:auto}}
 @media(max-width:400px){.mechanic-login-card{padding:20px}}
 .mechanic-login-card .mechanic-login-remember{display:flex;min-height:44px;align-items:center;gap:10px;color:#c5c6d2;font-size:13px;font-weight:600;cursor:pointer}
 .mechanic-login-card .mechanic-login-remember input[type=checkbox]{width:18px;height:18px;flex:0 0 18px;margin:0;padding:0;accent-color:#6D5DFC;cursor:pointer}

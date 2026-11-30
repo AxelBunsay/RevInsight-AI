@@ -56,6 +56,8 @@ const appRoutes = readFileSync(new URL('../../App.jsx', import.meta.url), 'utf8'
 const customerFlowStyles = readFileSync(new URL('../styles/customer-flow.css', import.meta.url), 'utf8');
 const sharedStyles = readFileSync(new URL('../styles/shared.css', import.meta.url), 'utf8');
 const purchasesPage = readFileSync(new URL('./MyPurchases.jsx', import.meta.url), 'utf8');
+const serviceBookingModal = readFileSync(new URL('./ServiceBookingModal.jsx', import.meta.url), 'utf8');
+const servicePaymentOptions = readFileSync(new URL('./ServicePaymentOptions.jsx', import.meta.url), 'utf8');
 
 describe('customer purchases page data and cards', () => {
   it('reads supported tabs from the URL and sends legacy Account tabs to matching lists', () => {
@@ -89,7 +91,7 @@ describe('customer purchases page data and cards', () => {
     expect(purchasesPage).toContain('Search by name or reference');
     expect(purchasesPage).toContain('setTimeout(() => setDebouncedSearchQuery(searchQuery), 200)');
     expect(purchasesPage).toContain('aria-label="Clear search"');
-    expect(purchasesPage).toContain('No purchases match your search');
+    expect(purchasesPage).toContain('No purchases or service requests match your search');
     expect(purchasesPage).toContain('totalItems={visibleRecords.length}');
   });
 
@@ -121,13 +123,35 @@ describe('customer purchases page data and cards', () => {
     expect(servicesMarkup).toContain('Paid');
     expect(servicesMarkup).toContain('₱150.00');
     expect(servicesMarkup).toContain('₱350.00');
-    expect(servicesMarkup).toContain('View booking');
+    expect(servicesMarkup).toContain('View service request');
     expect(servicesMarkup).toContain('Own parts');
     expect(allMarkup).toContain('customer-purchase-type">Item');
     expect(allMarkup).toContain('customer-purchase-type">Service');
   });
 
-  it('treats service bookings without saved down-payment data as fully paid', () => {
+  it('distinguishes queue requests from legacy scheduled records without promising an appointment', () => {
+    const queueRequest = {
+      ...purchaseRecords[1],
+      value: {
+        ...purchaseRecords[1].value,
+        queueKey: 'queue-request-123456',
+        scheduledDate: undefined,
+        status: 'pending',
+        paymentStatus: 'Confirmed'
+      }
+    };
+    const markup = renderToStaticMarkup(
+      <MemoryRouter><PurchaseRecordList records={[queueRequest, purchaseRecords[1]]} showType={false} /></MemoryRouter>
+    );
+
+    expect(markup).toContain('SERVICE REQUEST · SRV-B2FE68');
+    expect(markup).toContain('Service queue · no service date confirmed');
+    expect(markup).toContain('Waiting in Queue');
+    expect(markup).toContain('Legacy schedule:');
+    expect(markup).toContain('not guaranteed');
+  });
+
+  it('does not imply a pending legacy request is paid when payment snapshots are missing', () => {
     const oldBooking = {
       ...purchaseRecords[1].value,
       downPaymentAmount: undefined,
@@ -138,7 +162,70 @@ describe('customer purchases page data and cards', () => {
       <MemoryRouter><PurchaseRecordList records={[{ ...purchaseRecords[1], value: oldBooking }]} showType={false} /></MemoryRouter>
     );
     expect(markup).toContain('<strong>₱500.00</strong>');
-    expect(markup).toContain('<strong>₱0.00</strong>');
+    expect(markup).toContain('Paid <strong>₱0.00</strong>');
+    expect(markup).toContain('Balance due <strong>₱500.00</strong>');
+  });
+
+  it('shows zero balance when fully paid despite a stale balance snapshot and preserves legitimate partial balances', () => {
+    const fullyPaidWithStaleSnapshot = {
+      ...purchaseRecords[1].value,
+      code: 'SRV-FULL',
+      totalAmount: 400,
+      estimatedPrice: 400,
+      downPaymentAmount: 200,
+      amountPaid: 400,
+      balanceDue: 200,
+      paymentStatus: 'Paid at shop'
+    };
+    const partiallyPaid = {
+      ...purchaseRecords[1].value,
+      code: 'SRV-PARTIAL',
+      totalAmount: 600,
+      estimatedPrice: 600,
+      downPaymentAmount: 400,
+      amountPaid: 400,
+      balanceDue: 200,
+      paymentStatus: 'Confirmed'
+    };
+    const awaitingDeposit = {
+      ...purchaseRecords[1].value,
+      code: 'SRV-PENDING',
+      totalAmount: 500,
+      estimatedPrice: 500,
+      downPaymentAmount: 150,
+      amountPaid: 0,
+      balanceDue: 350,
+      paymentStatus: 'Payment Pending'
+    };
+    const conflictingPendingPayment = {
+      ...awaitingDeposit,
+      code: 'SRV-CONFLICT',
+      amountPaid: 500
+    };
+    const markup = renderToStaticMarkup(
+      <MemoryRouter><PurchaseRecordList records={[
+        { ...purchaseRecords[1], reference: 'SRV-FULL', value: fullyPaidWithStaleSnapshot },
+        { ...purchaseRecords[1], reference: 'SRV-PARTIAL', value: partiallyPaid },
+        { ...purchaseRecords[1], reference: 'SRV-PENDING', value: awaitingDeposit },
+        { ...purchaseRecords[1], reference: 'SRV-CONFLICT', value: conflictingPendingPayment }
+      ]} showType={false} /></MemoryRouter>
+    );
+
+    expect(markup).toContain('SRV-FULL');
+    expect(markup).toContain('SRV-PARTIAL');
+    expect(markup).toContain('SRV-PENDING');
+    expect(markup).toContain('SRV-CONFLICT');
+    expect(markup).toContain('₱400.00</strong></span><span>Balance due <strong>₱0.00');
+    expect(markup).toContain('recorded balance ₱200.00 differs from the calculated balance ₱0.00');
+    expect(markup).toContain('₱200.00</strong></span>');
+    expect(markup).toContain('₱0.00</strong></span><span>Balance due <strong>₱350.00');
+    expect(markup).toContain('Payment status (Payment Pending) conflicts with the recorded paid amount ₱500.00');
+    expect(markup).toContain('Paid <strong>₱0.00</strong></span><span>Balance due <strong>₱350.00');
+  });
+
+  it('uses service request terminology in active payment and modal labels', () => {
+    expect(servicePaymentOptions).toContain('Submit payment after sending your service request');
+    expect(serviceBookingModal).toContain('aria-label="Close service request form"');
   });
 
   it('keeps the purchases layout and dropdown within the desktop and phone breakpoints', () => {

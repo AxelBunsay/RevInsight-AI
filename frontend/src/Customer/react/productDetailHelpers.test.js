@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   getProductDetailSelection,
+  getProductAvailability,
   getProductModalId,
   getProductModalSearch,
   getVariantControlLabel,
@@ -31,11 +32,13 @@ describe('product detail selection and modal URL helpers', () => {
       availableStock: 0,
       displayedImage: '/product.jpg',
       variantLabel: 'Fits',
-      isOutOfStock: true
+      availabilityStatus: 'reserved',
+      isOutOfStock: false,
+      isUnavailable: true
     });
   });
 
-  it('marks a product out of stock when every variant is unavailable', () => {
+  it('marks a variant product reserved when at least one unavailable option has held stock', () => {
     const product = {
       variants: [
         { _id: 'fit-a', stock: 2, reservedQty: 2 },
@@ -46,7 +49,31 @@ describe('product detail selection and modal URL helpers', () => {
     expect(getProductDetailSelection(product, '')).toMatchObject({
       selectedVariant: undefined,
       availableStock: 0,
-      isOutOfStock: true
+      availabilityStatus: 'reserved',
+      isOutOfStock: false,
+      isUnavailable: true
+    });
+
+  });
+
+  it('distinguishes available, fully reserved, and out-of-stock quantities', () => {
+    expect(getProductAvailability({ quantity: 5, reservedQty: 2 })).toEqual({
+      availableQuantity: 3,
+      availabilityStatus: 'available'
+    });
+    expect(getProductAvailability({ quantity: 5, reservedQty: 5 })).toEqual({
+      availableQuantity: 0,
+      availabilityStatus: 'reserved'
+    });
+    expect(getProductAvailability({ quantity: 0, reservedQty: 0 })).toEqual({
+      availableQuantity: 0,
+      availabilityStatus: 'out-of-stock'
+    });
+    expect(getProductDetailSelection({
+      variants: [{ stock: 4, reservedQty: 4, physicalStock: 4 }]
+    }, '')).toMatchObject({
+      availabilityStatus: 'reserved',
+      isUnavailable: true
     });
   });
 

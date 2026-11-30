@@ -77,7 +77,7 @@ export default function MyPurchases() {
         if (servicesResult.status === 'fulfilled') {
           setServiceBookings(servicesResult.value.requests || []);
         } else {
-          loadErrors.push(servicesResult.reason.message || 'Service bookings could not be loaded.');
+          loadErrors.push(servicesResult.reason.message || 'Service requests could not be loaded.');
         }
         if (settingsResult.status === 'fulfilled') setReservationSettings(settingsResult.value.settings || {});
         setErrors(loadErrors);
@@ -149,17 +149,22 @@ export default function MyPurchases() {
   const emptyCopy = activeTab === 'items'
     ? { title: 'No item reservations yet', description: 'Your reserved items and pickup updates will appear here.', href: '/customer/shop', label: 'Browse the shop' }
     : activeTab === 'services'
-      ? { title: 'No service bookings yet', description: 'Your motorcycle service bookings and updates will appear here.', href: '/customer/services', label: 'Browse services' }
-      : { title: 'No purchases or bookings yet', description: 'Your item reservations and service bookings will appear here.', href: '/customer/shop', label: 'Browse the shop' };
+      ? { title: 'No service requests yet', description: 'Your motorcycle service queue requests and updates will appear here.', href: '/customer/services', label: 'Browse services' }
+      : { title: 'No purchases or service requests yet', description: 'Your item reservations and service request updates will appear here.', href: '/customer/shop', label: 'Browse the shop' };
 
-  return <CustomerPage title="My purchases" description="Your item reservations and service bookings.">
+  const pageTitle = activeTab === 'services' ? 'My Service Requests'
+    : activeTab === 'items' ? 'My purchases' : 'Purchases & Service Requests';
+
+  return <CustomerPage title={pageTitle} description={activeTab === 'services'
+    ? 'Track your queue request, quotation, payment, and mechanic updates.'
+    : 'Your item reservations and motorcycle service requests.'}>
     <div className="customer-flow-page customer-purchases-page">
       {errors.map((error) => <p className="customer-error" role="alert" key={error}>{error}</p>)}
       <div className="customer-purchases-tabs" role="tablist" aria-label="Purchase types">
         {[
           ['all', 'All'],
           ['items', 'Items'],
-          ['services', 'Services']
+          ['services', 'Service Requests']
         ].map(([tab, label]) => <button
           type="button"
           role="tab"
@@ -196,7 +201,7 @@ export default function MyPurchases() {
         </label>
       </div>
       {isLoading
-        ? <p className="customer-empty">Loading purchases and bookings...</p>
+        ? <p className="customer-empty">Loading purchases and service requests...</p>
         : visibleRecords.length
           ? <PurchaseRecordList
             records={pageRecords}
@@ -208,7 +213,7 @@ export default function MyPurchases() {
           : debouncedSearchQuery
             ? <section className="customer-empty-cart">
               <span aria-hidden="true">⌕</span>
-              <h2>No purchases match your search</h2>
+              <h2>No purchases or service requests match your search</h2>
               <button type="button" className="customer-secondary-button" onClick={() => {
                 setSearchQuery('');
                 setDebouncedSearchQuery('');
@@ -239,7 +244,7 @@ export default function MyPurchases() {
         totalItems={visibleRecords.length}
         pageSize={pageSize}
         onPageChange={setPage}
-        label="Purchases and bookings"
+        label="Purchases and service requests"
       />}
     </div>
   </CustomerPage>;

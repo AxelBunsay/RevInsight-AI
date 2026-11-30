@@ -5,7 +5,7 @@ import { api } from '../../services/api';
 import ProductImage from './ProductImage';
 import { clearCustomerAuthAction, readCustomerAuthAction, saveCustomerAuthAction } from './customerAuthAction';
 import { getAuthToken } from '../../auth/authSession';
-import { getProductDetailSelection, getVariantAvailability } from './productDetailHelpers';
+import { getProductAvailability, getProductDetailSelection, getVariantAvailability, getVariantAvailabilityStatus } from './productDetailHelpers';
 import '../styles/customer-flow.css';
 
 const formatPrice = (price) => `₱${Number(price || 0).toLocaleString('en-PH', { maximumFractionDigits: 2 })}`;
@@ -46,7 +46,7 @@ export default function ProductDetailContent({
       const item = response.product;
       setProduct({
         ...item,
-        quantity: Math.max(0, Number(item.quantity || 0) - Number(item.reservedQty || 0))
+        availableQuantity: getProductAvailability(item).availableQuantity
       });
       onProductLoaded?.(item);
       setSelectedVariantId('');
@@ -98,7 +98,7 @@ export default function ProductDetailContent({
       }
       const available = variant
         ? getVariantAvailability(variant)
-        : Math.max(0, Number(latest.quantity || 0) - Number(latest.reservedQty || 0));
+        : getProductAvailability(latest).availableQuantity;
       if (available < action.quantity) {
         setActionNotice('This item is no longer available in the requested quantity. Please choose another item or quantity.');
         return;
@@ -134,7 +134,9 @@ export default function ProductDetailContent({
     displayedPrice,
     displayedImage,
     variantLabel,
-    isOutOfStock
+    availabilityStatus,
+    isOutOfStock,
+    isUnavailable
   } = getProductDetailSelection(product, selectedVariantId);
   const downPayment = Number.isFinite(downPaymentPercent)
     ? Math.round((displayedPrice * downPaymentPercent / 100 + Number.EPSILON) * 100) / 100
@@ -178,8 +180,8 @@ export default function ProductDetailContent({
   };
 
   const detailActions = <div className="customer-detail-actions">
-    <button type="button" className="customer-primary-button" disabled={isOutOfStock} onClick={() => addProduct()}>Add to cart</button>
-    <button type="button" className="customer-secondary-button" disabled={isOutOfStock} onClick={() => addProduct(true)}>Reserve now</button>
+    <button type="button" className="customer-primary-button" disabled={isUnavailable} onClick={() => addProduct()}>Add to cart</button>
+    <button type="button" className="customer-secondary-button" disabled={isUnavailable} onClick={() => addProduct(true)}>Reserve now</button>
   </div>;
 
   if (!product) {
@@ -228,14 +230,16 @@ export default function ProductDetailContent({
             {variants.map((variant) => (
               <option key={variant._id} value={String(variant._id)} disabled={getVariantAvailability(variant) === 0}>
                 {variantDisplayLabel(variant)}
-                {getVariantAvailability(variant) === 0 ? ' — Out of stock' : ''}
+                {getVariantAvailability(variant) === 0
+                  ? ` — ${getVariantAvailabilityStatus(variant) === 'reserved' ? 'Reserved' : 'Out of stock'}`
+                  : ''}
               </option>
             ))}
           </select>
         </label>}
         <strong className="customer-detail-price">{formatPrice(displayedPrice)}</strong>
-        <p className={isOutOfStock ? 'customer-stock is-out' : 'customer-stock'}>
-          {isOutOfStock ? 'Out of stock' : `Available: ${availableStock}`}
+        <p className={`${isUnavailable ? 'customer-stock is-out' : 'customer-stock'}${availabilityStatus === 'reserved' ? ' is-reserved' : ''}`}>
+          {availabilityStatus === 'reserved' ? 'Reserved' : isOutOfStock ? 'Out of stock' : `Available: ${availableStock}`}
         </p>
         <p className="customer-detail-down-payment">
           {downPayment === null || !settingsLoaded
@@ -245,9 +249,9 @@ export default function ProductDetailContent({
         <div className="customer-quantity-control">
           <span>Quantity</span>
           <div>
-            <button type="button" aria-label="Decrease quantity" disabled={isOutOfStock || quantity <= 1} onClick={() => setQuantity((value) => Math.max(1, value - 1))}>−</button>
+            <button type="button" aria-label="Decrease quantity" disabled={isUnavailable || quantity <= 1} onClick={() => setQuantity((value) => Math.max(1, value - 1))}>−</button>
             <output>{quantity}</output>
-            <button type="button" aria-label="Increase quantity" disabled={isOutOfStock || quantity >= availableStock} onClick={() => setQuantity((value) => Math.min(availableStock, value + 1))}>+</button>
+            <button type="button" aria-label="Increase quantity" disabled={isUnavailable || quantity >= availableStock} onClick={() => setQuantity((value) => Math.min(availableStock, value + 1))}>+</button>
           </div>
         </div>
         {detailActions}

@@ -263,9 +263,83 @@ describe('reservation business flow integration', () => {
       label: 'Honda TMX 125',
       price: 250,
       stock: 2,
-      availableStock: 2
+      availableStock: 2,
+      availabilityStatus: 'available'
     });
     expect(response.body.products[0].variants[0]).not.toHaveProperty('reservedQty');
+  });
+
+  it('serves guest catalog data with accurate purchasable, reserved, and out-of-stock states', async () => {
+    await Product.create([
+      { name: 'Public Available Item', price: 100, quantity: 5, reservedQty: 2, category: 'Electrical' },
+      { name: 'Public Reserved Item', price: 100, quantity: 4, reservedQty: 4, category: 'Electrical' },
+      { name: 'Public Empty Item', price: 100, quantity: 0, reservedQty: 0, category: 'Electrical' }
+    ]);
+    const reservedVariantProduct = await createVariantProduct([
+      { size: 'Reserved size', price: 100, stock: 3, reservedQty: 3 }
+    ]);
+
+    const [
+      productsResponse,
+      servicesResponse,
+      profileResponse,
+      reservationsResponse,
+      mechanicsResponse,
+      mechanicProfileResponse,
+      mechanicsAdminResponse,
+      adminResponse,
+      productMutationResponse,
+      serviceRequestResponse,
+      checkoutResponse
+    ] = await Promise.all([
+      api.get('/api/products?limit=50'),
+      api.get('/api/services'),
+      api.get('/api/users/profile'),
+      api.get('/api/reservations'),
+      api.get('/api/mechanics/available'),
+      api.get('/api/mechanics/profile'),
+      api.get('/api/mechanics/all'),
+      api.get('/api/admin/reservations'),
+      api.post('/api/products').send({
+        name: 'Unauthorized Guest Product',
+        price: 100,
+        quantity: 1,
+        category: 'Electrical'
+      }),
+      api.post('/api/services/bookings').send([]),
+      api.post('/api/orders/checkout').send({})
+    ]);
+
+    expect(productsResponse.status).toBe(200);
+    expect(servicesResponse.status).toBe(200);
+    expect(productsResponse.body.products.find((item) => item.name === 'Public Available Item')).toMatchObject({
+      availableQuantity: 3,
+      availabilityStatus: 'available'
+    });
+    expect(productsResponse.body.products.find((item) => item.name === 'Public Reserved Item')).toMatchObject({
+      availableQuantity: 0,
+      availabilityStatus: 'reserved'
+    });
+    expect(productsResponse.body.products.find((item) => item.name === 'Public Empty Item')).toMatchObject({
+      availableQuantity: 0,
+      availabilityStatus: 'out-of-stock'
+    });
+    const reservedVariant = productsResponse.body.products
+      .find((item) => item._id === String(reservedVariantProduct._id)).variants[0];
+    expect(reservedVariant).toMatchObject({
+      stock: 0,
+      availableStock: 0,
+      availabilityStatus: 'reserved'
+    });
+    expect(profileResponse.status).toBe(401);
+    expect(reservationsResponse.status).toBe(401);
+    expect(mechanicsResponse.status).toBe(401);
+    expect(mechanicProfileResponse.status).toBe(401);
+    expect(mechanicsAdminResponse.status).toBe(401);
+    expect(adminResponse.status).toBe(401);
+    expect(productMutationResponse.status).toBe(401);
+    expect(serviceRequestResponse.status).toBe(401);
+    expect(checkoutResponse.status).toBe(401);
   });
 
   it('returns stable product pages without repeating products across page boundaries', async () => {

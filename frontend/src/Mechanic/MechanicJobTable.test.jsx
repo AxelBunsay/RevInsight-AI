@@ -35,7 +35,7 @@ describe('mechanic job cards', () => {
   it('renders a keyboard-operable card with job details and a single-line price breakdown', () => {
     const markup = renderToStaticMarkup(<JobTable jobs={[exampleJob]} onSelect={() => {}} />);
 
-    expect(markup).toContain('aria-label="Open booking SRV-B2FE68"');
+    expect(markup).toContain('aria-label="Open service request SRV-B2FE68"');
     expect(markup).toContain('Alex Rider');
     expect(markup).toContain('2024 Honda TMX 125');
     expect(markup).toContain('Bearing Replacement x2 wheel hubs');

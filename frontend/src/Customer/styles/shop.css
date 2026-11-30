@@ -680,6 +680,15 @@
   color: #b42318;
 }
 
+.shop-page .product-stock.product-stock-reserved {
+  color: #9b6600;
+}
+
+.shop-page .product-card.is-reserved .product-image-photo,
+.shop-page .product-card.is-reserved .product-image-placeholder {
+  filter: grayscale(0.2);
+}
+
 .shop-page .product-stock.is-options {
   color: #82756c;
 }

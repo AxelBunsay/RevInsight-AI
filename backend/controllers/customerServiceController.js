@@ -98,7 +98,7 @@ const ensureCustomerUnpaidBookingLimit = async (customerId, session) => {
     paymentStatus: 'Payment Pending'
   }).session(session);
   if (count >= 3) {
-    throw Object.assign(new Error('You can have up to 3 active unpaid service bookings at a time. Submit payment or wait for an existing booking to close.'), { status: 409 });
+    throw Object.assign(new Error('You can have up to 3 active unpaid service requests at a time. Submit payment or wait for an existing request to close.'), { status: 409 });
   }
 };
 
@@ -212,9 +212,9 @@ const createServiceBookings = async (req, res) => {
   try {
     const bookings = req.body?.bookings;
     if (!Array.isArray(bookings) || bookings.length === 0) {
-      return res.status(400).json({ message: 'Add at least one service booking.' });
+      return res.status(400).json({ message: 'Add at least one service request.' });
     }
-    if (bookings.length > 20) return res.status(400).json({ message: 'Submit no more than 20 service bookings at a time.' });
+    if (bookings.length > 20) return res.status(400).json({ message: 'Submit no more than 20 service requests at a time.' });
 
     const schedule = await buildScheduleInfo();
     const results = [];
@@ -222,7 +222,7 @@ const createServiceBookings = async (req, res) => {
       const cartKey = typeof booking?.cartKey === 'string' ? booking.cartKey.slice(0, 120) : String(index);
       try {
         if (!booking || typeof booking !== 'object') {
-          throw Object.assign(new Error('A booking must include service and schedule details.'), { status: 400 });
+          throw Object.assign(new Error('A service request must include a service and motorcycle.'), { status: 400 });
         }
         const partsSource = booking.partsSource;
         const selectedMechanicId = booking.mechanicId || booking.mechanic || null;
@@ -236,9 +236,9 @@ const createServiceBookings = async (req, res) => {
           throw Object.assign(new Error('A selected service could not be found.'), { status: 400 });
         }
         if (typeof booking.vehicle !== 'string' || !booking.vehicle.trim()) {
-          throw Object.assign(new Error('Choose a motorcycle for each service booking.'), { status: 400 });
+          throw Object.assign(new Error('Choose a motorcycle for each service request.'), { status: 400 });
         }
-        if (booking.date || booking.startTime) throw Object.assign(new Error('Advance appointments have been replaced by the service queue. Refresh the service form.'), { status: 400 });
+        if (booking.date || booking.startTime) throw Object.assign(new Error('Service requests join the service queue without a guaranteed date or start time. Refresh the service form.'), { status: 400 });
         const method = booking.paymentMethod ?? 'GCash';
         if (!['Cash', 'GCash'].includes(method)) throw Object.assign(new Error('Choose Cash or GCash.'), { status: 400 });
         if (typeof booking.requestKey !== 'string' || !/^[\w-]{12,100}$/.test(booking.requestKey)) throw Object.assign(new Error('Missing queue request identifier.'), { status: 400 });
@@ -315,7 +315,7 @@ const createServiceBookings = async (req, res) => {
               serviceType: configuredService.name,
               description: typeof booking.notes === 'string' && booking.notes.trim()
                 ? booking.notes.trim()
-                : `Customer booking for ${configuredService.name}`,
+                : `Customer service request for ${configuredService.name}`,
               notes: typeof booking.notes === 'string' ? booking.notes.trim() : '',
               vehicle: booking.vehicle.trim(),
               mechanic: owner,
@@ -357,7 +357,7 @@ const createServiceBookings = async (req, res) => {
               audience: 'mechanic',
               mechanicId: selectedMechanicId,
               type: 'service_booking_requested',
-              message: `New service booking: ${serviceRequest.serviceType}. Service queue. Customer: ${customerName}. Labor-only: ${partsSource === 'customer' ? 'Yes' : 'No'}.`,
+              message: `New service request: ${serviceRequest.serviceType}. Service queue. Customer: ${customerName}. Labor-only: ${partsSource === 'customer' ? 'Yes' : 'No'}.`,
               link: '/mechanic/jobs',
               recordId: serviceRequest._id,
               recordType: 'service'
@@ -383,8 +383,8 @@ const createServiceBookings = async (req, res) => {
           message: error.status
             ? error.message
             : transactionUnavailable
-              ? 'Booking is temporarily busy. Please try again.'
-              : 'This booking could not be submitted. Please try again.',
+              ? 'The queue is temporarily busy. Please try again.'
+              : 'This service request could not be submitted. Please try again.',
           serviceId: booking?.serviceId,
           date: booking?.date,
           startTime: booking?.startTime
@@ -393,12 +393,12 @@ const createServiceBookings = async (req, res) => {
     }
 
     return res.status(200).json({
-      message: 'Service booking results are ready.',
+      message: 'Service request results are ready.',
       results
     });
   } catch (error) {
     console.error('[createServiceBookings] error', error);
-    return res.status(500).json({ message: 'Service bookings could not be submitted. Please try again.' });
+    return res.status(500).json({ message: 'Service requests could not be submitted. Please try again.' });
   }
 };
 

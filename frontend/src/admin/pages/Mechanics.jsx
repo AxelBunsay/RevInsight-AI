@@ -21,6 +21,7 @@ function formatAvailabilityUpdatedAt(value) {
 
 function Mechanics() {
   const [mechanics, setMechanics] = useState([]);
+  const [scheduleEntries, setScheduleEntries] = useState([]);
   const [totalMechanics, setTotalMechanics] = useState(0);
   const [totalJobs, setTotalJobs] = useState(0);
   const [totalLaborToday, setTotalLaborToday] = useState(0);
@@ -47,11 +48,12 @@ function Mechanics() {
   useEffect(() => {
     let isMounted = true;
 
-    Promise.all([api.getMechanics(), api.getMechanicsSummary()])
-      .then(([response, summary]) => {
+    Promise.all([api.getMechanics(), api.getMechanicsSummary(), api.getMechanicScheduleEntries()])
+      .then(([response, summary, scheduleResponse]) => {
         if (isMounted) {
           const data = response.mechanics || response.data || [];
           setMechanics(data);
+          setScheduleEntries(scheduleResponse.entries || []);
           setTotalMechanics(data.length);
           setTotalJobs(summary.totalRepairs || 0);
           setTotalLaborToday(summary.totalLaborToday || 0);
@@ -160,6 +162,28 @@ function Mechanics() {
     }
   };
 
+  const reviewScheduleEntry = async (entry, status) => {
+    setError('');
+    try {
+      await api.reviewMechanicScheduleEntry(entry._id, status);
+      setRefreshKey((key) => key + 1);
+    } catch (reviewError) {
+      setError(reviewError.message || 'Schedule request could not be reviewed.');
+    }
+  };
+
+  const overrideScheduleEntry = async (entry) => {
+    const note = window.prompt('Reason for overriding this schedule entry?') || '';
+    if (note.trim().length < 3) return;
+    setError('');
+    try {
+      await api.overrideMechanicScheduleEntry(entry._id, note.trim());
+      setRefreshKey((key) => key + 1);
+    } catch (overrideError) {
+      setError(overrideError.message || 'Schedule entry could not be overridden.');
+    }
+  };
+
   const getMechanicInitial = (name) => (name || "U").charAt(0).toUpperCase();
   const getMechanicAvatarColor = (index) =>
     ["orange", "blue", "green", "purple"][index % 4];
@@ -233,6 +257,19 @@ function Mechanics() {
           <p className="mechanic-availability-summary" role="status">
             {isLoading ? "Loading availability..." : `${availabilityCounts.available} Available - ${availabilityCounts.busy} Busy - ${availabilityCounts["on-leave"]} On leave`}
           </p>
+          <section className="mechanic-schedule-admin" aria-label="Mechanic schedule requests">
+            <h3>Schedule and availability</h3>
+            {!scheduleEntries.length ? <p>No schedule exceptions submitted.</p> : scheduleEntries.map((entry) => {
+              const mechanic = entry.mechanicId || {};
+              const start = new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeZone: 'Asia/Manila' }).format(new Date(entry.startDate));
+              const end = new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeZone: 'Asia/Manila' }).format(new Date(entry.endDate));
+              return <div className="mechanic-schedule-admin-row" key={entry._id}>
+                <div><strong>{mechanic.firstName} {mechanic.lastName}</strong><span>{entry.type.replaceAll('-', ' ')} · {start}{start !== end ? ` - ${end}` : ''} · {entry.status}</span><small>{entry.reason || entry.notes || 'No reason supplied'}{entry.returnToWorkDate ? ` · Return ${new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeZone: 'Asia/Manila' }).format(new Date(entry.returnToWorkDate))}` : ''}</small></div>
+                {entry.status === 'pending' && <div className="mechanic-actions"><button className="btn-small btn-edit" type="button" onClick={() => reviewScheduleEntry(entry, 'approved')}>Approve</button><button className="btn-small" type="button" onClick={() => reviewScheduleEntry(entry, 'rejected')}>Reject</button></div>}
+                {entry.status === 'approved' && <button className="btn-small" type="button" onClick={() => overrideScheduleEntry(entry)}>Override</button>}
+              </div>;
+            })}
+          </section>
           {mechanics.map((mechanic, index) => (
             <div key={mechanic.id} className="mechanic-card">
               <div className="mechanic-header-row">

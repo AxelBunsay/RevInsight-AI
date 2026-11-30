@@ -46,8 +46,8 @@ describe('shop product card', () => {
     expect(click).toHaveBeenCalledOnce();
 
     const markup = renderCard({});
-    expect(markup).toContain('<a class="product-card" aria-label="Brake Cable, ₱100" href="/customer/shop?product=part-123"');
-    expect(markup).toContain('aria-label="Brake Cable, ₱100"');
+    expect(markup).toContain('<a class="product-card" aria-label="Brake Cable, ₱100, Available" href="/customer/shop?product=part-123"');
+    expect(markup).toContain('aria-label="Brake Cable, ₱100, Available"');
     expect(markup).toContain('Brake Cable</h2>');
     expect(markup).not.toContain('<button');
     expect(markup).not.toContain('<select');
@@ -72,6 +72,20 @@ describe('shop product card', () => {
     expect(markup).toContain('href="/customer/shop?product=part-123"');
     expect(markup).toContain('Out of stock');
     expect(markup).toContain('is-out-of-stock');
+  });
+
+  it('labels fully reserved stock separately from out-of-stock inventory', () => {
+    const markup = renderCard({ availabilityStatus: 'reserved', selectedStock: 0 });
+    expect(markup).toContain('Reserved');
+    expect(markup).not.toContain('Out of stock');
+    expect(markup).toContain('is-reserved');
+  });
+
+  it('keeps catalog search, category filters, and sorting available on the public Shop route', () => {
+    expect(shopSource).toContain('aria-label="Search products"');
+    expect(shopSource).toContain('aria-label="Product categories"');
+    expect(shopSource).toContain('aria-label="Sort products"');
+    expect(shopSource).toContain("api.getProducts(1, 50)");
   });
 
   it('uses a compact left-aligned responsive grid with keyboard focus styling', () => {

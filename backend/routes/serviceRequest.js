@@ -3,6 +3,8 @@ const router = express.Router();
 const serviceRequestController = require('../controllers/serviceRequestController');
 const { authorizeRoles } = require('../middleware/authorize');
 const paymentUpload = require('../middleware/paymentUpload');
+const mechanicSchedule = require('../controllers/mechanicScheduleController');
+const serviceMaterialController = require('../controllers/serviceMaterialController');
 
 // User gets their own service requests
 router.get('/my', authorizeRoles('customer'), serviceRequestController.getUserServiceRequests);
@@ -29,6 +31,13 @@ router.post('/:id/queue/cancel', authorizeRoles('customer'), async (req, res) =>
   if (!updated) return res.status(409).json({ message: 'Booking has changed. Refresh and try again.' });
   res.json({ serviceRequest: updated });
 });
+router.post('/:id/attendance/:action', authorizeRoles('mechanic', 'admin'), mechanicSchedule.updateAttendance);
+router.post('/:id/schedule/respond', authorizeRoles('customer'), mechanicSchedule.respondToScheduleChange);
+router.post('/:id/schedule/propose', authorizeRoles('admin'), serviceRequestController.proposeServiceReschedule);
+router.get('/:id/replacements', authorizeRoles('admin'), serviceRequestController.getReplacementMechanics);
+router.get('/materials/inventory', authorizeRoles('admin', 'mechanic'), serviceMaterialController.getInventoryMaterials);
+router.put('/:id/materials', authorizeRoles('admin', 'mechanic'), serviceMaterialController.saveServiceMaterials);
+router.get('/:id/materials/movements', authorizeRoles('admin', 'mechanic'), serviceMaterialController.getServiceMaterialMovements);
 // Mechanic gets their assigned jobs
 router.get('/mechanic/quotes', authorizeRoles('mechanic'), serviceRequestController.getMechanicQuoteRequests);
 router.post('/:id/quote', authorizeRoles('mechanic'), serviceRequestController.submitMechanicQuote);
@@ -40,6 +49,7 @@ router.put('/accept', authorizeRoles('mechanic'), serviceRequestController.mecha
 router.put('/status', authorizeRoles('mechanic'), serviceRequestController.updateJobStatus);
 // Admin assigns mechanic to job
 router.put('/assign', authorizeRoles('admin'), serviceRequestController.assignMechanic);
+router.put('/reassign', authorizeRoles('admin'), serviceRequestController.reassignMechanic);
 router.put('/status/admin', authorizeRoles('admin'), serviceRequestController.updateBookingStatus);
 router.get('/:id/payment-receipts', authorizeRoles('admin'), serviceRequestController.getAdminServiceRequestReceipts);
 // Admin gets all service requests

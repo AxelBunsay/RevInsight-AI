@@ -56,7 +56,7 @@ describe('service booking hardening', () => {
     }, completedResponse);
     expect(completedResponse.status).toHaveBeenCalledWith(400);
     expect(completedResponse.json).toHaveBeenCalledWith({
-      message: 'Only the assigned mechanic can complete a booking.'
+      message: 'Only the assigned mechanic can complete this service request.'
     });
 
     const session = mockSession();
@@ -71,7 +71,7 @@ describe('service booking hardening', () => {
     }, reopenResponse);
     expect(reopenResponse.status).toHaveBeenCalledWith(409);
     expect(reopenResponse.json).toHaveBeenCalledWith({
-      message: 'A completed booking cannot be changed.'
+      message: 'A completed service request cannot be changed.'
     });
   });
 
@@ -175,7 +175,7 @@ describe('service booking hardening', () => {
     await expect(ensureCustomerUnpaidBookingLimit(requestId, mockSession()))
       .rejects.toMatchObject({
         status: 409,
-        message: expect.stringContaining('up to 3 active unpaid service bookings')
+        message: expect.stringContaining('up to 3 active unpaid service requests')
       });
   });
 });

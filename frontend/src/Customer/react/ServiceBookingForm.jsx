@@ -61,6 +61,8 @@ export default function ServiceBookingForm({ service: providedService = null, pa
   const [vehicleForm, setVehicleForm] = useState({ make: '', model: '', year: '', plate: '' });
   const bookingSendingRef = useRef(false);
   useEffect(() => {
+    const customerToken = getAuthToken('customer');
+    if (!customerToken || customerToken === 'prototype-guest') return undefined;
     let active = true;
     api.getAvailableMechanics().then((response) => {
       if (!active) return;
@@ -102,6 +104,7 @@ export default function ServiceBookingForm({ service: providedService = null, pa
     editingCartItem?.units,
     editingCartItem?.vehicle,
     location.state?.bookingDate,
+    location.state?.resumeAction,
     providedService,
     serviceId,
     serviceRetryKey
@@ -170,7 +173,7 @@ export default function ServiceBookingForm({ service: providedService = null, pa
           }
           throw new Error(result?.message || 'Quote request could not be sent.');
         }
-        setBookingSuccess('Request sent. No payment now. The mechanic will send you a price first.');
+        setBookingSuccess(`Quote request submitted · ${result.serviceRequest?.code || result.serviceRequest?._id || 'service reference'}. No payment is due yet.`);
         setBookingError('');
         return;
       }
@@ -196,7 +199,7 @@ export default function ServiceBookingForm({ service: providedService = null, pa
       };
       if (editCartKey) replaceCartItem(editCartKey, cartItem);
       else addCartItem(cartItem);
-      navigate('/customer/cart', { state: { message: editCartKey ? 'Booking updated.' : `${service.name} booking added to your cart.` } });
+      navigate('/customer/cart', { state: { message: editCartKey ? 'Service request updated.' : `${service.name} added to your service request cart.` } });
     } catch (error) {
       if (error.message === 'This mechanic is currently on leave. Please choose another mechanic.') {
         setSelectedMechanicId('');
@@ -255,8 +258,8 @@ export default function ServiceBookingForm({ service: providedService = null, pa
         </div>
       </section>}
       <section className={`customer-booking-panel${isModal ? ' is-modal' : ''}`}>
-        {!isModal && <div className="customer-flow-section-heading"><div><p className="customer-eyebrow">BOOK A SERVICE</p><h2>Join the service queue</h2></div><span>{durationLabel} · all times Manila time</span></div>}
-        {!isModal && partsSource === 'shop' && (service.laborOnlyPrice != null || service.laborPriceMin != null || service.laborPriceMax != null) && <p className="customer-labor-only-switch"><Link to={`/customer/services/${service._id}?parts=own`}>Book labor only (I have my own parts)</Link></p>}
+        {!isModal &&         <div className="customer-flow-section-heading"><div><p className="customer-eyebrow">SERVICE REQUEST</p><h2>Join the service queue</h2></div><span>{durationLabel} estimated work time</span></div>}
+        {!isModal && partsSource === 'shop' && (service.laborOnlyPrice != null || service.laborPriceMin != null || service.laborPriceMax != null) && <p className="customer-labor-only-switch"><Link to={`/customer/services/${service._id}?parts=own`}>Request labor-only service (I have my own parts)</Link></p>}
         {service.pricePerUnit && !quoteRequired && <p className="customer-service-unit-price">{`${partsSource === 'customer' ? 'Labor-only ' : ''}₱${unitPrice.toLocaleString('en-PH')} + ₱${Number(service.mechanicFee || 0).toLocaleString('en-PH')} mechanic fee per ${service.unitLabel}`}</p>}
         {service.pricePerUnit && <label className="customer-service-units">How many {unitPromptLabel}?
           <span className="customer-quantity-control">
@@ -295,7 +298,7 @@ export default function ServiceBookingForm({ service: providedService = null, pa
             </div>
             {mechanicsLoadError && <small className="customer-field-error" role="alert">{mechanicsLoadError}</small>}
             {mechanicError && <small className="customer-field-error" id="service-mechanic-error" role="alert">{mechanicError}</small>}
-            {!mechanicError && selectedMechanicStatus === 'busy' && <small className="customer-mechanic-busy-note" id="service-mechanic-busy-note">This mechanic is busy right now. Your booking may take longer to confirm.</small>}
+            {!mechanicError && selectedMechanicStatus === 'busy' && <small className="customer-mechanic-busy-note" id="service-mechanic-busy-note">This mechanic is busy right now. Choose another mechanic or leave the request unassigned.</small>}
             {selectedMechanicStatus === 'on-leave' && <small className="customer-mechanic-busy-note">On leave</small>}
           </div>
           <div className="customer-motorcycle-field">
@@ -323,13 +326,13 @@ export default function ServiceBookingForm({ service: providedService = null, pa
         <label className="customer-notes-field">Notes{quoteRequired ? ' (optional)' : ' for the mechanic'}<textarea value={notes} onChange={(event) => setNotes(event.target.value)} rows="3" placeholder="Anything the mechanic should know?" />{!quoteRequired && <small>{service.pricePerUnit ? 'Notes do not change the price. Choose the quantity above.' : 'Notes do not change the service price.'}</small>}</label>
         {bookingSuccess && <>
           <p className="customer-success" role="status">{bookingSuccess}</p>
-          <Link className="customer-primary-button" to="/my-purchases?tab=services">View in My purchases</Link>
+          <Link className="customer-primary-button" to="/my-purchases?tab=services">View My Service Requests</Link>
         </>}
         <div className="customer-booking-summary">
           {summary && <p>{summary}</p>}
           {!isModal && !canAddBooking && <p>{previewHint}</p>}
           {!quoteRequired && <ServicePriceBreakdown {...serviceAmounts} className={isModal ? 'is-modal-summary' : ''} />}
-          <div className="customer-booking-footer">{!quoteRequired && <p>Estimated total <strong>₱{Number(serviceAmounts.estimatedPrice).toLocaleString('en-PH')}</strong></p>}<button type="button" className="customer-primary-button" disabled={isSendingBooking || !canAddBooking || (quoteRequired && !customerPartsNote.trim()) || Boolean(bookingSuccess)} onClick={addBooking}>{quoteRequired ? (isSendingBooking ? 'Sending...' : 'Send request') : editCartKey ? 'Update booking' : 'Add booking to cart'}</button></div>
+          <div className="customer-booking-footer">{!quoteRequired && <p>Estimated total <strong>₱{Number(serviceAmounts.estimatedPrice).toLocaleString('en-PH')}</strong></p>}<button type="button" className="customer-primary-button" disabled={isSendingBooking || !canAddBooking || (quoteRequired && !customerPartsNote.trim()) || Boolean(bookingSuccess)} onClick={addBooking}>{quoteRequired ? (isSendingBooking ? 'Sending...' : 'Send quote request') : editCartKey ? 'Update service request' : 'Add request to cart'}</button></div>
           {quoteRequired && !customerPartsNote.trim() && <small className="customer-field-error" role="status">Describe the parts you will provide.</small>}
         </div>
       </section>
@@ -337,7 +340,7 @@ export default function ServiceBookingForm({ service: providedService = null, pa
 
   if (isModal) return <div className="customer-service-booking-form">{bookingForm}</div>;
 
-  return <CustomerPage title={service.name} description="Service details and booking availability.">
+  return <CustomerPage title={service.name} description="Service details and queue request options.">
     <div className="customer-flow-page">
       {bookingForm}
     </div>

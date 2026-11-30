@@ -956,6 +956,58 @@
   font-size: 13px;
   font-weight: 700;
 }
+.admin-root .admin-management-page .mechanic-schedule-admin {
+  margin: 14px 0 18px;
+  border-top: 1px solid #e8d9c9;
+}
+.admin-root .admin-management-page .mechanic-schedule-admin h3 {
+  margin: 12px 0 4px;
+  color: #1c140d;
+  font-size: 14px;
+}
+.admin-root .admin-management-page .mechanic-schedule-admin p {
+  margin: 5px 0;
+  color: #6b5440;
+  font-size: 12px;
+}
+.admin-root .admin-management-page .mechanic-schedule-admin-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid #eee4da;
+}
+.admin-root .admin-management-page .mechanic-schedule-admin-row > div:first-child {
+  display: grid;
+  gap: 3px;
+}
+.admin-root .admin-management-page .mechanic-schedule-admin-row strong {
+  color: #1c140d;
+  font-size: 12px;
+}
+.admin-root .admin-management-page .mechanic-schedule-admin-row span,
+.admin-root .admin-management-page .mechanic-schedule-admin-row small {
+  color: #6b5440;
+  font-size: 11px;
+}
+.admin-root .admin-management-page .service-attendance-warning {
+  margin: 10px 0;
+  padding: 9px 10px;
+  border-left: 3px solid #d27b12;
+  background: #fff5df;
+  color: #70480b;
+  font-size: 12px;
+}
+.admin-root .admin-management-page .mechanic-actions input {
+  min-width: 150px;
+  min-height: 40px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+}
 .admin-root .admin-management-page .stat-label {
   color: #6b5440;
   font-size: 13px;

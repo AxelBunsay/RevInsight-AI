@@ -124,13 +124,28 @@ describe('quarter completeness review (isolated database)',()=>{
   await sale('07',{createdAt:new Date('2026-06-30T16:00:00Z'),items:[{productName:'QA first',category:'Parts',price:50,quantity:1},{productName:'QA second',category:'Parts',price:50,quantity:1}]});
   await sale('10',{createdAt:new Date('2026-09-30T16:00:00Z')});
   await Order.collection.insertOne({status:'pending',createdAt:new Date('2026-08-15T00:00:00+08:00')});
-  await ServiceRequest.create({user:fixtures.customer._id,serviceType:'QA labor',description:'Synthetic fixture',estimatedPrice:200,status:'completed',createdAt:new Date('2026-01-01'),completedAt:new Date('2026-08-20T12:00:00+08:00')});
+  await ServiceRequest.create({user:fixtures.customer._id,serviceType:'QA labor',description:'Synthetic fixture',estimatedPrice:200,paymentStatus:'Confirmed',status:'completed',createdAt:new Date('2026-01-01'),completedAt:new Date('2026-08-20T12:00:00+08:00')});
   await Reservation.create({code:'QA-REVIEW-BOUNDARY',customerId:fixtures.customer._id,customerName:'Synthetic',items:[{productId:fixtures.product._id,name:'QA part',category:'Parts',unitPrice:300,qty:1,lineTotal:300}],total:300,downPaymentPercent:30,downPaymentAmount:90,balanceDue:0,status:'Completed',createdAt:new Date('2026-01-01'),completedAt:new Date('2026-09-30T15:59:59Z')});
   const result=await get();
   expect(result.months.map(row=>row.eligibleTransactionCount)).toEqual([1,1,1]);
   expect(result.months.map(row=>row.recordedRevenue)).toEqual([100,200,300]);
   expect(result.months.map(row=>row.observedDates)).toEqual([['2026-07-01'],['2026-08-20'],['2026-09-30']]);
   expect(result.months.every(row=>row.dataQualityFlags.length===0)).toBe(true);
+ });
+
+ it('flags completed services without eligible payment in review while excluding them from recorded revenue',async()=>{
+  await ServiceRequest.create({user:fixtures.customer._id,serviceType:'Unresolved QA labor',description:'Synthetic unresolved payment',
+   estimatedPrice:200,paymentStatus:'Payment Pending',quoteCheckout:'cash',status:'completed',
+   completedAt:new Date('2026-08-20T12:00:00+08:00')});
+  const result=await get();
+  expect(result).toMatchObject({status:'blocked',unassignedRecordCount:0});
+  expect(result.months[1].eligibleTransactionCount).toBe(0);
+  expect(result.months[1].recordedRevenue).toBe(0);
+  expect(result.months[1].dataQualityFlags).toContainEqual(expect.objectContaining({
+   code:'ineligible_service_payment',severity:'blocking'
+  }));
+  const scoped=await api.get('/api/dashboard/analytics/scoped-revenue?scope=selectedQuarter&selectedQuarter=2026-Q3').set('Authorization','Bearer '+token);
+  expect(scoped.body.data.concentration.totalRevenue).toBe(0);
  });
 
  it('blocks required revenue-field issues, and undated completed records cannot certify any month',async()=>{

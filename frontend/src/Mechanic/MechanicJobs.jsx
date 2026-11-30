@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { JobDialog, JobTable } from './MechanicJobTable';
-import { getJobActions, getMechanicJobs, performJobAction } from './mechanicService';
+import { getJobActions, getMechanicJobs, getServiceMaterialInventory, performJobAction, saveServiceMaterials } from './mechanicService';
 
 export default function MechanicJobs() {
+  const location = useLocation();
   const [jobs, setJobs] = useState([]);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
@@ -11,14 +13,27 @@ export default function MechanicJobs() {
   const [selectedJob, setSelectedJob] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const openedRequestId = useRef('');
 
   useEffect(() => {
     let active = true;
-    getMechanicJobs()
-      .then((result) => { if (active) setJobs(result.jobs || []); })
+    const requestId = new URLSearchParams(location.search).get('requestId') || '';
+    const loadJobs = () => getMechanicJobs()
+      .then((result) => {
+        if (!active) return;
+        const nextJobs = result.jobs || [];
+        setJobs(nextJobs);
+        const assignedJob = requestId && nextJobs.find((job) => (job._id || job.id) === requestId);
+        if (assignedJob && openedRequestId.current !== requestId) {
+          openedRequestId.current = requestId;
+          setSelectedJob(assignedJob);
+        }
+      })
       .catch((loadError) => { if (active) setError(loadError.message || 'Jobs could not be loaded.'); });
-    return () => { active = false; };
-  }, []);
+    loadJobs();
+    const refresh = window.setInterval(loadJobs, 30000);
+    return () => { active = false; window.clearInterval(refresh); };
+  }, [location.search]);
 
   const createdDates = useMemo(() => [...new Set(jobs
     .map((job) => String(job.createdAt || '').slice(0, 10))
@@ -56,6 +71,15 @@ export default function MechanicJobs() {
     finally { setBusy(false); }
   };
 
+  const updateMaterials = (updatedRequest) => {
+    setJobs((currentJobs) => currentJobs.map((currentJob) =>
+      (currentJob._id || currentJob.id) === (updatedRequest._id || updatedRequest.id)
+        ? { ...currentJob, ...updatedRequest }
+        : currentJob
+    ));
+    setSelectedJob((current) => current ? { ...current, ...updatedRequest } : current);
+  };
+
   return <>
     {error && !selectedJob && <p className="mechanic-alert" role="alert">{error}</p>}
     <section className="mechanic-panel jobs-panel">
@@ -68,6 +92,6 @@ export default function MechanicJobs() {
       <div className="mechanic-jobs-result"><span>{visibleJobs.length} {visibleJobs.length === 1 ? 'job' : 'jobs'}</span>{(search || status !== 'all' || priority !== 'all' || createdDate) && <button type="button" onClick={() => { setSearch(''); setStatus('all'); setPriority('all'); setCreatedDate(''); }}>Clear filters</button>}</div>
       <JobTable jobs={visibleJobs} onSelect={setSelectedJob} />
     </section>
-    <JobDialog job={selectedJob} onClose={() => setSelectedJob(null)} actions={selectedJob ? getJobActions(selectedJob) : []} onAction={runAction} busy={busy} error={selectedJob ? error : ''} />
+    <JobDialog job={selectedJob} onClose={() => setSelectedJob(null)} actions={selectedJob ? getJobActions(selectedJob) : []} onAction={runAction} busy={busy} error={selectedJob ? error : ''} loadMaterialInventory={getServiceMaterialInventory} saveMaterials={saveServiceMaterials} onMaterialsSaved={updateMaterials} />
   </>;
 }

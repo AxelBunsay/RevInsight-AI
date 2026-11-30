@@ -255,6 +255,7 @@ describe('revenue integration', () => {
         serviceType: fixtures.service.name,
         description: 'Completed repair',
         estimatedPrice: 700,
+        paymentStatus: 'Confirmed',
         status: 'completed',
         completedAt: new Date('2026-10-20T10:00:00+08:00')
       },
@@ -265,6 +266,7 @@ describe('revenue integration', () => {
         serviceCategory: 'Maintenance',
         description: 'Completed maintenance',
         estimatedPrice: 300,
+        paymentStatus: 'Confirmed',
         status: 'completed',
         completedAt: new Date('2026-10-21T10:00:00+08:00')
       }
@@ -300,6 +302,7 @@ describe('revenue integration', () => {
       quotedPrice: 800,
       description: 'Accepted labor-only quote',
       estimatedPrice: 600,
+      paymentStatus: 'Confirmed',
       status: 'completed',
       completedAt: new Date('2026-10-20T10:00:00+08:00')
     });
@@ -346,6 +349,162 @@ describe('revenue integration', () => {
     expect(response.body.data.categories).toHaveLength(5);
     expect(response.body.data.categories.every((category) => category.revenue === 0 && category.jobs === 0)).toBe(true);
   });
+
+  it('applies completed-service payment eligibility consistently across dashboard, quarterly, category, and concentration reports', async () => {
+    const completedAt = new Date('2026-10-25T11:00:00+08:00');
+    const [shopParts, laborOnly] = await ServiceRequest.create([
+      {
+        user: fixtures.customer._id,
+        customerId: fixtures.customer._id,
+        serviceType: 'Shop-parts brake repair',
+        serviceCategory: 'Repair',
+        partsSource: 'shop',
+        description: 'Shop supplied parts and labor',
+        estimatedPrice: 1000,
+        paymentStatus: 'Confirmed',
+        status: 'completed',
+        completedAt
+      },
+      {
+        user: fixtures.customer._id,
+        customerId: fixtures.customer._id,
+        serviceType: 'Labor-only repair',
+        serviceCategory: 'Maintenance',
+        partsSource: 'customer',
+        quoteStatus: 'accepted',
+        quotedPrice: 500,
+        description: 'Customer supplied parts',
+        estimatedPrice: 400,
+        paymentStatus: 'Paid at shop',
+        status: 'completed',
+        completedAt
+      }
+    ]);
+
+    await ServiceRequest.create([
+      {
+        user: fixtures.customer._id,
+        customerId: fixtures.customer._id,
+        serviceType: 'Unresolved cash checkout',
+        description: 'Completed, but payment remains unresolved',
+        estimatedPrice: 700,
+        quoteCheckout: 'cash',
+        paymentStatus: 'Payment Pending',
+        status: 'completed',
+        completedAt
+      },
+      {
+        user: fixtures.customer._id,
+        customerId: fixtures.customer._id,
+        serviceType: 'Paid but pending service',
+        description: 'Payment alone is not earned service revenue',
+        estimatedPrice: 800,
+        paymentStatus: 'Confirmed',
+        status: 'pending',
+        completedAt
+      },
+      {
+        user: fixtures.customer._id,
+        customerId: fixtures.customer._id,
+        serviceType: 'Cancelled service',
+        description: 'Cancelled service is not revenue',
+        estimatedPrice: 600,
+        paymentStatus: 'Confirmed',
+        status: 'cancelled',
+        completedAt
+      }
+    ]);
+
+    const [payAtShop] = await ServiceRequest.create([{
+      user: fixtures.customer._id,
+      customerId: fixtures.customer._id,
+      serviceType: 'Legacy pay-at-shop service',
+      serviceCategory: 'Maintenance',
+      partsSource: 'shop',
+      description: 'Existing deferred in-person payment workflow',
+      estimatedPrice: 250,
+      quoteCheckout: 'pay-at-shop',
+      paymentStatus: 'Payment Pending',
+      status: 'completed',
+      completedAt
+    }]);
+
+    const mongoose = require('mongoose');
+    const incompleteHistoricalId = new mongoose.Types.ObjectId();
+    await ServiceRequest.collection.insertOne({
+      _id: incompleteHistoricalId,
+      user: fixtures.customer._id,
+      customerId: fixtures.customer._id,
+      serviceType: 'Incomplete historical service',
+      description: 'No payment eligibility evidence',
+      estimatedPrice: 900,
+      status: 'completed',
+      completedAt: new Date('2026-10-24T11:00:00+08:00')
+    });
+
+    await BusinessRecord.create([
+      {
+        recordType: 'service',
+        sourceId: shopParts._id,
+        customer: 'Synthetic customer',
+        itemName: shopParts.serviceType,
+        amount: 1000,
+        status: 'completed',
+        completedAt
+      },
+      {
+        recordType: 'service',
+        sourceId: shopParts._id,
+        customer: 'Synthetic customer',
+        itemName: shopParts.serviceType,
+        amount: 1000,
+        status: 'completed',
+        completedAt
+      }
+    ]);
+
+    const [dashboard, quarterly, sales, concentration, serviceRevenue, scoped] = await Promise.all([
+      api.get('/api/dashboard/dashboard').set('Authorization', `Bearer ${adminToken}`),
+      api.get('/api/dashboard/dashboard/quarterly').set('Authorization', `Bearer ${adminToken}`),
+      api.get('/api/dashboard/reports/sales').set('Authorization', `Bearer ${adminToken}`),
+      api.get('/api/dashboard/analytics/revenue-concentration').set('Authorization', `Bearer ${adminToken}`),
+      api.get('/api/admin/dashboard/service-revenue?period=monthly').set('Authorization', `Bearer ${adminToken}`),
+      api.get('/api/dashboard/analytics/scoped-revenue?scope=selectedQuarter&selectedQuarter=2026-Q4')
+        .set('Authorization', `Bearer ${adminToken}`)
+    ]);
+
+    for (const response of [dashboard, quarterly, sales, concentration, serviceRevenue, scoped]) {
+      expect(response.status).toBe(200);
+    }
+
+    const expectedRevenue = 1750;
+    expect(dashboard.body.data.totalRevenue).toBe(expectedRevenue);
+    expect(quarterly.body.data).toEqual([
+      { _id: { year: 2026, quarter: 4 }, revenue: expectedRevenue, count: 3 }
+    ]);
+    expect(sales.body.data).toMatchObject({ totalSales: expectedRevenue, totalOrders: 3 });
+    expect(concentration.body.data.totalRevenue).toBe(expectedRevenue);
+    expect(concentration.body.data.salesMix.serviceRevenue).toBe(expectedRevenue);
+    expect(serviceRevenue.body.data).toMatchObject({
+      totalServiceRevenue: expectedRevenue,
+      completedJobs: 3
+    });
+    expect(serviceRevenue.body.data.categories.find(({ name }) => name === 'Repair')).toMatchObject({
+      revenue: 1000,
+      percent: 57.1
+    });
+    expect(serviceRevenue.body.data.categories.find(({ name }) => name === 'Maintenance')).toMatchObject({
+      revenue: 750,
+      percent: 42.9
+    });
+    expect(scoped.body.data.concentration.totalRevenue).toBe(expectedRevenue);
+    expect(scoped.body.data.reportRecords.reduce((sum, record) => sum + record.amount, 0)).toBe(expectedRevenue);
+    expect(await ServiceRequest.countDocuments({ _id: incompleteHistoricalId })).toBe(1);
+    expect(await BusinessRecord.countDocuments({ recordType: 'service', sourceId: shopParts._id })).toBe(2);
+    expect(await ServiceRequest.countDocuments({ _id: laborOnly._id })).toBe(1);
+    expect(await ServiceRequest.countDocuments({ _id: payAtShop._id })).toBe(1);
+  });
+
   it('uses the same completed records for scoped concentration and export, including Manila boundaries', async () => {
     for (const [quarter, amounts] of [[2,[4000,3000,2000,1000]],[3,[6000,2500,1000,500]]]) {
       await Order.create({customerName:'Synthetic scope fixture',customerPhone:'09000000000',

@@ -1,5 +1,7 @@
 const { revenueCoverage, revenueTransactionKey } = require('./revenueCoverage');
 const { confirmedManualOrders, inManualSalesPeriod, productName } = require('./historicalMerchandise');
+const { buildServiceRevenueEligibilityMatch } = require('./serviceRevenueEligibility');
+const { getServiceRevenueAmount } = require('./serviceRevenue');
 const REVENUE_TIMEZONE = 'Asia/Manila';
 const ORDER_STATUSES = ['completed', 'Paid'];
 const REVENUE_AI_CHART_TYPES = [
@@ -92,7 +94,7 @@ function buildRevenuePipelines({ startDate, endDate } = {}) {
     services: [
       {
         $match: {
-          status: 'completed',
+          ...buildServiceRevenueEligibilityMatch(),
           ...makeDateMatch('completedAt', startDate, endDate)
         }
       },
@@ -153,7 +155,10 @@ function normalizeRevenueSources({ orders = [], reservations = [], services = []
   ];
 
   return sourceRows.flatMap((row) => {
-    const revenue = Number(row.revenue ?? row.totalPrice ?? row.totalAmount ?? row.total ?? row.estimatedPrice ?? 0);
+    const sourceRevenue = Number(row.revenue ?? row.totalPrice ?? row.totalAmount ?? row.total ?? row.estimatedPrice ?? 0);
+    const revenue = row.source === 'service'
+      ? getServiceRevenueAmount({ ...row, revenue: sourceRevenue })
+      : sourceRevenue;
     const parts = {
       ...(row.walkInId ? { walkInId: String(row.walkInId) } : {}),
       year: Number(row.year),

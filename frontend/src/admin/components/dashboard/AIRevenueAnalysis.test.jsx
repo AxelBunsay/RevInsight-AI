@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { ProductRevenueSummary, ScopedRevenueFigures } from './AIRevenueAnalysis';
+import { AskRevenueAIPanel, ProductRevenueSummary, ScopedRevenueFigures } from './AIRevenueAnalysis';
 import { createRevenueFiguresFingerprint } from './revenueAnalysisFingerprint';
 
 const source = readFileSync(new URL('./AIRevenueAnalysis.jsx', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
@@ -21,6 +21,23 @@ describe('scoped revenue card', () => {
     expect(markup).toContain('Services were not tracked during this period.');
     expect(markup).not.toContain('Leading product');
   });
+  it('describes completed service revenue across both queue service types without counting labor twice', () => {
+    const markup = renderToStaticMarkup(<ProductRevenueSummary concentration={{
+      totalRevenue: 950,
+      salesMix: {
+        itemSales: 0,
+        knownProductRevenue: 0,
+        percentOfEligible: 0,
+        serviceRevenue: 950,
+        products: []
+      }
+    }} />);
+
+    expect(markup).toContain('Completed services · ₱950');
+    expect(markup).toContain('shop-provided-parts and labor-only service requests');
+    expect(markup).toContain('Labor fees are included in each service total');
+    expect(markup).toContain('pending queue requests are excluded');
+  });
   it.each([
     ['selectedQuarter', '2026-Q2', 103.75, 1, 'Quarter revenue · 2026 Q2', '₱103.75', '1 eligible transaction'],
     ['allRecords', 'allRecords', 1240, 4, 'Total recorded revenue · All recorded quarters', '₱1,240', '4 eligible transactions'],
@@ -33,6 +50,33 @@ describe('scoped revenue card', () => {
     expect(markup).toContain(count);
     expect(markup.includes('QoQ')).toBe(mode === 'selectedQuarter' && includedTransactions > 0);
     expect(markup.includes('YoY')).toBe(mode === 'selectedQuarter');
+  });
+});
+
+describe('existing Ask AI panel reuse', () => {
+  it('renders the selected reporting quarter and data/AI interpretation disclaimers in dialog mode', () => {
+    const markup = renderToStaticMarkup(<AskRevenueAIPanel
+      isDialog
+      selectedQuarter="2026-Q3"
+      revenueScope="selectedQuarter"
+      onClose={() => {}}
+    />);
+
+    expect(markup).toContain('role="dialog"');
+    expect(markup).toContain('aria-modal="true"');
+    expect(markup).toContain('Concentration scope: 2026 Q3');
+    expect(markup).toContain('Completeness is not verified.');
+    expect(markup).toContain('AI responses are interpretations');
+  });
+});
+
+describe('concentration details visibility', () => {
+  it('renders contributor and product mix sections without nested expandable disclosure controls', () => {
+    expect(source).toContain('<ContributorList key={revenueScope + \':\' + selectedQuarterKey} concentration={analysis.concentration} />');
+    expect(source).toContain('<section className="ai-revenue-breakdown"');
+    expect(source).toContain('<h3 id="ai-revenue-product-mix-title">Product mix and data coverage</h3>');
+    expect(source).not.toContain('<details className="ai-revenue-breakdown"');
+    expect(source).not.toContain('<summary>Product mix and data coverage</summary>');
   });
 });
 

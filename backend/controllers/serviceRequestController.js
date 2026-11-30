@@ -5,6 +5,10 @@ const Mechanic = require("../models/mechanic");
 const BusinessRecord = require("../models/businessRecord");
 const User = require("../models/user");
 const Notification = require("../models/notification");
+const NotificationOutbox = require("../models/notificationOutbox");
+const { validateScheduledMechanicAssignment } = require('../utils/mechanicScheduling');
+const { parseManilaDate } = require('../utils/manilaDate');
+const { dispatchReassignmentNotificationOutbox } = require('../utils/reassignmentNotificationOutbox');
 const mongoose = require("mongoose");
 const ReservationSettings = require("../models/reservationSettings");
 const {
@@ -17,10 +21,10 @@ const {
 } = require("../utils/paymentReceipt");
 const { createPaymentDecisionNotification } = require("../utils/paymentNotifications");
 const { calculateServicePayment, getServicePaymentSummary } = require("../utils/servicePayment");
+const { PAID_SERVICE_STATUSES, isEligibleCompletedService } = require("../utils/serviceRevenueEligibility");
 const { serializeSlotBooking } = require('../utils/serviceSlotCapacity');
 const EXPIRY_BATCH_SIZE = 200;
 const MAX_EXPIRY_ROUNDS = 20;
-const PAID_SERVICE_STATUSES = ["Confirmed", "Paid at shop"];
 const UNPAID_BOOKING_EXPIRY_STATUSES = ["pending", "assigned", "confirmed", "accepted"];
 const hasServicePaymentToResolve = (request) => {
   const hasSnapshot = request.downPaymentPercent !== undefined
@@ -75,8 +79,7 @@ const mechanicAcceptJob = async (req, res) => {
 };
 
 const syncCompletedServiceBusinessRecord = async (serviceRequest, session = null) => {
-  if (!serviceRequest || serviceRequest.status !== "completed"
-    || (serviceRequest.quoteCheckout !== 'pay-at-shop' && !PAID_SERVICE_STATUSES.includes(serviceRequest.paymentStatus))) return null;
+  if (!isEligibleCompletedService(serviceRequest)) return null;
 
   const userQuery = User.findById(serviceRequest.user);
   const mechanicQuery = Mechanic.findById(
@@ -197,15 +200,25 @@ const transitionServiceRequestStatus = async ({
       }
       if (status === "declined" && PAID_SERVICE_STATUSES.includes(request.paymentStatus)
         && hasServicePaymentToResolve(request)) {
-        throw Object.assign(new Error("An admin must record the refund decision before this paid booking can be declined."), { status: 409 });
+        throw Object.assign(new Error("An admin must record the refund decision before this paid service request can be declined."), { status: 409 });
       }
       if (startTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime)) {
         throw Object.assign(new Error("Start time must use 24-hour HH:mm format."), { status: 400 });
       }
 
       const now = new Date();
-      if (status === 'in-progress' || isUnassignedClaim) await checkAvailableMechanic(mechanicId, session, status === 'in-progress');
       const assignment = request.status === "pending" && status === "assigned";
+      const needsScheduleRecheck = request.scheduledDate && (assignment || status === 'accepted' || status === 'in-progress');
+      if (needsScheduleRecheck) {
+        const mechanic = await Mechanic.findOne({
+          _id: mechanicId,
+          isActive: true,
+          ...(status === 'in-progress' ? {} : { availabilityStatus: { $nin: ['busy', 'on-leave'] } })
+        }).session(session);
+        if (!mechanic) throw Object.assign(new Error('Mechanic is not available.'), { status: 409 });
+        await validateScheduledMechanicAssignment(mechanic, request, session);
+      }
+      if (status === 'in-progress' || isUnassignedClaim) await checkAvailableMechanic(mechanicId, session, status === 'in-progress');
       result = await ServiceRequest.findOneAndUpdate(
         {
           _id: request._id,
@@ -243,10 +256,10 @@ const transitionServiceRequestStatus = async ({
       }
       if (result.user && ["assigned", "accepted", "in-progress", "completed"].includes(status)) {
         const notificationCopy = {
-          assigned: ["service_job_accepted", "A mechanic accepted your service booking."],
-          accepted: ["service_job_accepted", "Your mechanic accepted your service booking."],
-          "in-progress": ["service_job_started", "Work on your service booking has started."],
-          completed: ["service_job_completed", "Your service booking is complete."]
+          assigned: ["service_job_accepted", "A mechanic accepted your service request."],
+          accepted: ["service_job_accepted", "Your mechanic accepted your service request."],
+          "in-progress": ["service_job_started", "Work on your service request has started."],
+          completed: ["service_job_completed", "Your service request is complete."]
         }[status];
         await Notification.create([{
           audience: "customer",
@@ -342,6 +355,10 @@ const customerServiceRequestPayload = (request) => {
   delete value.paymentProofPublicId;
   delete value.paymentProofUrl;
   delete value.paymentSubmissions;
+  value.usedMaterials = (value.usedMaterials || []).map((material) => {
+    const { recordedBy, recordedByRole, reversedBy, ...customerMaterial } = material;
+    return customerMaterial;
+  });
   return value;
 };
 
@@ -350,7 +367,7 @@ const submitServicePayment = async (req, res) => {
   let session;
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
-      return res.status(404).json({ message: "Service booking not found." });
+      return res.status(404).json({ message: "Service request not found." });
     }
     const reference = validateReference(req.body?.reference);
     validateReceipt(req.file);
@@ -366,22 +383,22 @@ const submitServicePayment = async (req, res) => {
       _id: req.params.id,
       $or: [{ user: req.user.userId }, { customerId: req.user.userId }]
     });
-    if (!request) return res.status(404).json({ message: "Service booking not found." });
+    if (!request) return res.status(404).json({ message: "Service request not found." });
     if (["cancelled", "declined", "completed"].includes(request.status)) {
-      return res.status(409).json({ message: "Payment cannot be submitted for a closed booking." });
+      return res.status(409).json({ message: "Payment cannot be submitted for a closed service request." });
     }
     if (getServicePaymentSummary(request).downPaymentAmount <= 0) {
-      return res.status(409).json({ message: "No upfront payment is required for this booking." });
+      return res.status(409).json({ message: "No upfront payment is required for this service request." });
     }
     if (request.paymentMethod === 'Cash' || ['awaiting','pay-at-shop'].includes(request.quoteCheckout)) return res.status(409).json({ message:'GCash checkout is required before submitting payment.' });
     const submissionTime = new Date();
     const paymentDeadline = request.paymentDueAt
       || new Date(new Date(request.createdAt || submissionTime).getTime() + settings.pendingPaymentHours * 60 * 60 * 1000);
     if (paymentDeadline <= submissionTime) {
-      return res.status(409).json({ message: "The payment deadline passed. Create a new booking to continue." });
+      return res.status(409).json({ message: "The payment deadline passed. Submit a new service request to continue." });
     }
     if ((request.paymentStatus || "Payment Pending") !== "Payment Pending") {
-      return res.status(409).json({ message: "Payment can only be submitted for a booking awaiting payment." });
+      return res.status(409).json({ message: "Payment can only be submitted for a service request awaiting payment." });
     }
 
     uploadedReceipt = await uploadReceipt(req.file);
@@ -404,7 +421,7 @@ const submitServicePayment = async (req, res) => {
           ]
         }]
       }).session(session);
-      if (!current) throw Object.assign(new Error("Payment can only be submitted for a booking awaiting payment."), { status: 409 });
+      if (!current) throw Object.assign(new Error("Payment can only be submitted for a service request awaiting payment."), { status: 409 });
       const submittedAt = new Date();
       await claimPaymentReference({ reference, recordType: "service", recordId: current._id, session });
       current.code = current.code || `SRV-${String(current._id).slice(-6).toUpperCase()}`;
@@ -457,7 +474,7 @@ const reviewServicePayment = async (req, res) => {
   let session;
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
-      return res.status(404).json({ message: "Service booking not found." });
+      return res.status(404).json({ message: "Service request not found." });
     }
     const confirmed = req.method === "POST" && req.path.endsWith("/confirm-payment");
     const reason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
@@ -469,7 +486,7 @@ const reviewServicePayment = async (req, res) => {
     let serviceRequest;
     await session.withTransaction(async () => {
       serviceRequest = await ServiceRequest.findById(req.params.id).session(session);
-      if (!serviceRequest) throw Object.assign(new Error("Service booking not found."), { status: 404 });
+      if (!serviceRequest) throw Object.assign(new Error("Service request not found."), { status: 404 });
       if (serviceRequest.paymentStatus !== "Payment Submitted") {
         throw Object.assign(new Error("Only submitted payments can be reviewed."), { status: 409 });
       }
@@ -529,7 +546,7 @@ const collectCashDeposit = async (req, res) => {
       _id: req.params.id, queueKey: { $exists: true }, paymentMethod: 'Cash', paymentStatus: 'Payment Pending',
       status: { $in: ['pending','assigned','confirmed','accepted'] }, paymentDueAt: { $gt: new Date() }
     }).session(session);
-    if (!booking) throw Object.assign(new Error('No pending cash deposit for this booking.'), { status: 409 });
+    if (!booking) throw Object.assign(new Error('No pending cash deposit for this service request.'), { status: 409 });
     const before = auditSnapshot(booking);
     booking.paymentStatus = 'Confirmed';
     booking.amountPaid = booking.downPaymentAmount;
@@ -546,7 +563,7 @@ const markServicePaidAtShop = async (req, res) => {
   let session;
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
-      return res.status(400).json({ message: "Invalid service booking ID." });
+      return res.status(400).json({ message: "Invalid service request ID." });
     }
     session = await mongoose.startSession();
     let serviceRequest;
@@ -563,7 +580,7 @@ const markServicePaidAtShop = async (req, res) => {
         }
       ).session(session);
       if (!serviceRequest) {
-        throw Object.assign(new Error("Only an active booking awaiting payment or balance collection can be marked paid at the shop."), { status: 409 });
+        throw Object.assign(new Error("Only an active service request awaiting payment or balance collection can be marked paid at the shop."), { status: 409 });
       }
       serviceRequest.paymentStatus = "Paid at shop";
       if (!serviceRequest.queueKey) serviceRequest.paymentMethod = "Paid at shop";
@@ -599,7 +616,7 @@ const assignMechanic = async (req, res) => {
   try {
     const { requestId, mechanicId } = req.body;
     if (!mongoose.Types.ObjectId.isValid(requestId) || !mongoose.Types.ObjectId.isValid(mechanicId)) {
-      return res.status(400).json({ message: 'Choose a valid booking and mechanic.' });
+      return res.status(400).json({ message: 'Choose a valid service request and mechanic.' });
     }
     const mechanic = await Mechanic.findOne({
       _id: mechanicId,
@@ -621,9 +638,11 @@ const assignMechanic = async (req, res) => {
         throw Object.assign(new Error('This service request can no longer be assigned.'), { status: 400 });
       }
       await checkAvailableMechanic(mechanicId, session);
+      if (serviceRequest.scheduledDate) await validateScheduledMechanicAssignment(mechanic, serviceRequest, session);
       const before = auditSnapshot(serviceRequest);
       serviceRequest.mechanic = mechanicId;
       serviceRequest.mechanicId = mechanicId;
+      serviceRequest.assignmentVersion = Number(serviceRequest.assignmentVersion || 0) + 1;
       serviceRequest.status = 'assigned';
       await serviceRequest.save({ session });
       changed = true;
@@ -641,7 +660,7 @@ const assignMechanic = async (req, res) => {
         audience: 'mechanic',
         mechanicId,
         type: 'service_booking_assigned',
-        message: `Service booking assigned: ${serviceRequest.serviceType}. Date: ${serviceDate}, time: ${serviceRequest.startTime || 'time not set'}. Customer: ${customerName}. Labor-only: ${serviceRequest.partsSource === 'customer' ? 'Yes' : 'No'}.`,
+        message: `Service request assigned: ${serviceRequest.code || 'Service request'} · ${serviceRequest.serviceType}. ${serviceDate === 'Service queue' ? 'Service queue; date not confirmed' : `Legacy schedule: ${serviceDate}, time: ${serviceRequest.startTime || 'not set'}`}. Customer: ${customerName}. Labor-only: ${serviceRequest.partsSource === 'customer' ? 'Yes' : 'No'}.`,
         link: '/mechanic/jobs',
         recordId: serviceRequest._id,
         recordType: 'service'
@@ -673,6 +692,192 @@ const assignMechanic = async (req, res) => {
     res.status(error.status || 500).json({ message: error.status ? error.message : "Mechanic assignment could not be saved." });
   } finally {
     if (session) await session.endSession();
+  }
+};
+
+const reassignMechanic = async (req, res) => {
+  let session;
+  try {
+    const { requestId, mechanicId, assignmentVersion, reason = '' } = req.body || {};
+    if (!mongoose.Types.ObjectId.isValid(requestId) || !mongoose.Types.ObjectId.isValid(mechanicId)) {
+      return res.status(400).json({ message: 'Choose a valid service request and replacement mechanic.' });
+    }
+    if (!Number.isInteger(assignmentVersion) || assignmentVersion < 0) {
+      return res.status(400).json({ message: 'Refresh the service request before reassigning it.' });
+    }
+    if (typeof reason !== 'string' || reason.trim().length < 3 || reason.trim().length > 300) {
+      return res.status(400).json({ message: 'Provide a reassignment reason between 3 and 300 characters.' });
+    }
+    session = await mongoose.startSession();
+    let serviceRequest;
+    let changed = false;
+    await session.withTransaction(async () => {
+      serviceRequest = await ServiceRequest.findById(requestId).session(session);
+      if (!serviceRequest) throw Object.assign(new Error('Service request not found.'), { status: 404 });
+      if (!['assigned', 'confirmed', 'accepted'].includes(serviceRequest.status)) {
+        throw Object.assign(new Error('Only upcoming assigned requests can be reassigned.'), { status: 409 });
+      }
+      const currentMechanicId = serviceRequest.mechanic || serviceRequest.mechanicId;
+      const currentVersion = Number(serviceRequest.assignmentVersion || 0);
+      if (String(currentMechanicId) === String(mechanicId) && assignmentVersion === currentVersion) return;
+      if (String(currentMechanicId) === String(mechanicId) && assignmentVersion + 1 === currentVersion) return;
+      if (assignmentVersion !== currentVersion) {
+        throw Object.assign(new Error('This assignment changed while you were reviewing it. Refresh and try again.'), { status: 409 });
+      }
+      if (!currentMechanicId) {
+        throw Object.assign(new Error('The service request has no current mechanic assignment.'), { status: 409 });
+      }
+      const originalMechanic = await Mechanic.findById(currentMechanicId).session(session);
+      if (!originalMechanic) throw Object.assign(new Error('The currently assigned mechanic could not be found.'), { status: 409 });
+      const mechanic = await Mechanic.findOne({
+        _id: mechanicId,
+        isActive: true,
+        availabilityStatus: { $nin: ['busy', 'on-leave'] }
+      }).session(session);
+      if (!mechanic) throw Object.assign(new Error('Replacement mechanic is not available.'), { status: 409 });
+      await checkAvailableMechanic(mechanicId, session);
+      await validateScheduledMechanicAssignment(mechanic, serviceRequest, session);
+
+      const before = auditSnapshot(serviceRequest);
+      const nextAssignmentVersion = currentVersion + 1;
+      const serviceReference = serviceRequest.code || `SRV-${String(serviceRequest._id).slice(-6).toUpperCase()}`;
+      const scheduleLabel = serviceRequest.scheduledDate
+        ? `${new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeZone: 'Asia/Manila' }).format(serviceRequest.scheduledDate)} at ${serviceRequest.startTime || 'time to be confirmed'}`
+        : 'Service queue';
+      const newAssignmentDedupe = `service-reassignment:${serviceRequest._id}:${nextAssignmentVersion}`;
+      serviceRequest.mechanic = mechanicId;
+      serviceRequest.mechanicId = mechanicId;
+      serviceRequest.assignmentVersion = nextAssignmentVersion;
+      serviceRequest.attendance = { confirmationStatus: 'unconfirmed' };
+      serviceRequest.statusHistory.push({
+        status: serviceRequest.status,
+        timestamp: new Date(),
+        note: `Reassigned from ${originalMechanic.firstName} ${originalMechanic.lastName} to ${mechanic.firstName} ${mechanic.lastName}. ${reason.trim()}`
+      });
+      await serviceRequest.save({ session });
+      await recordAuditChange({ req, session, recordType: 'service', before, after: serviceRequest, action: 'mechanic_reassigned', reason });
+      const customerId = serviceRequest.customerId || serviceRequest.user || null;
+      const scheduleText = serviceRequest.scheduledDate ? ` Scheduled ${scheduleLabel}.` : ' Your service remains in the queue.';
+      await NotificationOutbox.create([
+        {
+          audience: 'mechanic',
+          mechanicId: originalMechanic._id,
+          type: 'service_assignment_removed',
+          message: `Service ${serviceReference} is no longer assigned to you.`,
+          link: '/mechanic/jobs',
+          recordId: serviceRequest._id,
+          dedupeKey: `${newAssignmentDedupe}:original-mechanic`
+        },
+        {
+          audience: 'mechanic',
+          mechanicId: mechanic._id,
+          type: 'service_booking_assigned',
+          message: `Service ${serviceReference} has been assigned to you.${scheduleText}`,
+          link: `/mechanic/jobs?requestId=${serviceRequest._id}`,
+          recordId: serviceRequest._id,
+          dedupeKey: `${newAssignmentDedupe}:replacement-mechanic`
+        },
+        {
+          audience: 'customer',
+          customerId,
+          type: 'service_assignment_changed',
+          message: `The assigned mechanic for service ${serviceReference} has changed to ${mechanic.firstName} ${mechanic.lastName}.${scheduleText}`,
+          link: `/customer/reservations/${serviceRequest._id}`,
+          recordId: serviceRequest._id,
+          dedupeKey: `${newAssignmentDedupe}:customer`
+        }
+      ], { session, ordered: true });
+      changed = true;
+    });
+    try {
+      await dispatchReassignmentNotificationOutbox();
+    } catch (dispatchError) {
+      console.error('[reassignMechanic] notification outbox dispatch failed; queued items remain retryable', dispatchError);
+    }
+    if (!changed) return res.json({ message: 'Request already has this mechanic.', serviceRequest });
+    res.json({ message: 'Service request reassigned.', serviceRequest });
+  } catch (error) {
+    if (!error.status) console.error('[reassignMechanic] error', error);
+    res.status(error.status || 500).json({ message: error.status ? error.message : 'Service request could not be reassigned.' });
+  } finally {
+    if (session) await session.endSession();
+  }
+};
+
+const proposeServiceReschedule = async (req, res) => {
+  try {
+    const { scheduledDate, startTime } = req.body || {};
+    const date = parseManilaDate(scheduledDate);
+    if (!date || !/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime || '')) {
+      return res.status(400).json({ message: 'Provide a valid Manila date and 24-hour start time.' });
+    }
+    if (new Date(`${scheduledDate}T${startTime}:00+08:00`) <= new Date()) {
+      return res.status(409).json({ message: 'The proposed schedule must be in the future.' });
+    }
+    const serviceRequest = await ServiceRequest.findById(req.params.id);
+    if (!serviceRequest || !serviceRequest.scheduledDate || !['assigned', 'confirmed', 'accepted'].includes(serviceRequest.status)) {
+      return res.status(409).json({ message: 'Only future scheduled assignments can be offered a new time.' });
+    }
+    const proposedAt = new Date();
+    serviceRequest.scheduleChange = {
+      status: 'pending', scheduledDate: date, startTime, proposedAt,
+      proposedBy: req.admin?.id || req.user?.userId || req.user?.id, respondedAt: null
+    };
+    await serviceRequest.save();
+    const dedupeKey = `service-reschedule:${serviceRequest._id}:${proposedAt.getTime()}`;
+    await Notification.updateOne({ dedupeKey }, {
+      $setOnInsert: {
+        audience: 'customer',
+        customerId: serviceRequest.customerId || serviceRequest.user,
+        type: 'service_schedule_change',
+        message: `A new time is proposed for ${serviceRequest.serviceType}: ${new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeZone: 'Asia/Manila' }).format(date)} at ${startTime}. Accept or decline the change in your service request.`,
+        link: `/customer/reservations/${serviceRequest._id}`,
+        recordId: serviceRequest._id,
+        recordType: 'service',
+        dedupeKey
+      }
+    }, { upsert: true });
+    res.json({ message: 'Reschedule offer sent for customer confirmation.', serviceRequest });
+  } catch (error) {
+    console.error('[proposeServiceReschedule] error', error);
+    res.status(500).json({ message: 'Reschedule offer could not be sent.' });
+  }
+};
+
+const getReplacementMechanics = async (req, res) => {
+  try {
+    const serviceRequest = await ServiceRequest.findById(req.params.id);
+    if (!serviceRequest) return res.status(404).json({ message: 'Service request not found.' });
+    if (!['assigned', 'confirmed', 'accepted'].includes(serviceRequest.status)) {
+      return res.status(409).json({ message: 'Only upcoming assigned requests can be reassigned.' });
+    }
+    const currentMechanicId = serviceRequest.mechanic || serviceRequest.mechanicId;
+    const mechanics = await Mechanic.find({
+      _id: { $ne: currentMechanicId },
+      isActive: true,
+      availabilityStatus: { $nin: ['busy', 'on-leave'] }
+    }).select('_id firstName lastName specialization availabilityStatus');
+    const eligible = [];
+    for (const mechanic of mechanics) {
+      try {
+        const hasActiveWork = await ServiceRequest.exists({
+          status: 'in-progress',
+          $or: [{ mechanic: mechanic._id }, { mechanicId: mechanic._id }]
+        });
+        if (hasActiveWork) continue;
+        await validateScheduledMechanicAssignment(mechanic, serviceRequest);
+        eligible.push({
+          id: String(mechanic._id), firstName: mechanic.firstName, lastName: mechanic.lastName,
+          specialization: mechanic.specialization, availabilityStatus: mechanic.availabilityStatus
+        });
+      } catch (error) {
+        if (error.status !== 409) throw error;
+      }
+    }
+    res.json({ mechanics: eligible });
+  } catch (error) {
+    console.error('[getReplacementMechanics] error', error);
+    res.status(500).json({ message: 'Qualified replacement mechanics could not be loaded.' });
   }
 };
 
@@ -851,7 +1056,7 @@ const updateBookingStatus = async (req, res) => {
       return res.status(400).json({ message: "Invalid service request ID." });
     }
     if (status === "completed") {
-      return res.status(400).json({ message: "Only the assigned mechanic can complete a booking." });
+      return res.status(400).json({ message: "Only the assigned mechanic can complete this service request." });
     }
     if (!Object.values(serviceAdminStatusTransitions).flat().includes(status)) {
       return res.status(400).json({ message: "Invalid booking status" });
@@ -863,7 +1068,7 @@ const updateBookingStatus = async (req, res) => {
       serviceRequest = await ServiceRequest.findById(requestId).session(session);
       if (!serviceRequest) throw Object.assign(new Error("Service request not found"), { status: 404 });
       if (serviceRequest.status === "completed") {
-        throw Object.assign(new Error("A completed booking cannot be changed."), { status: 409 });
+        throw Object.assign(new Error("A completed service request cannot be changed."), { status: 409 });
       }
       if (!serviceAdminStatusTransitions[serviceRequest.status]?.includes(status)) {
         throw Object.assign(new Error(`Cannot change status from ${serviceRequest.status} to ${status}`), { status: 400 });
@@ -905,11 +1110,11 @@ const updateBookingStatus = async (req, res) => {
         await BusinessRecord.deleteOne({ recordType: "service", sourceId: serviceRequest._id }, { session });
       }
     });
-    res.status(200).json({ message: "Booking status updated", serviceRequest });
+    res.status(200).json({ message: "Service request status updated", serviceRequest });
   } catch (error) {
     if (error.status) return res.status(error.status).json({ message: error.message });
     console.error("[updateBookingStatus] error", error);
-    res.status(500).json({ message: "Failed to update booking status. Please try again." });
+    res.status(500).json({ message: "Failed to update service request status. Please try again." });
   } finally {
     if (session) await session.endSession();
   }
@@ -986,7 +1191,7 @@ const checkoutQuote = async (req, res) => {
     let booking;
     await session.withTransaction(async () => {
       booking = await ServiceRequest.findOne({ _id:req.params.id, user:req.user.userId }).session(session);
-      if (!booking) throw Object.assign(new Error('Booking not found.'), { status:404 });
+      if (!booking) throw Object.assign(new Error('Service request not found.'), { status:404 });
       if (booking.quoteStatus !== 'accepted' || amount !== booking.quotedPrice || amount !== booking.totalAmount ||
           !(amount > 0) || ['cancelled','declined'].includes(booking.status)) {
         throw Object.assign(new Error('The accepted quote is no longer available at this price.'), { status:409 });
@@ -1002,6 +1207,7 @@ const checkoutQuote = async (req, res) => {
       const conflict = !booking.queueKey && await ServiceRequest.exists({_id:{$ne:booking._id}, $or:[{mechanic:booking.mechanicId},{mechanicId:booking.mechanicId}],
         scheduledDate:booking.scheduledDate,startTime:{$lt:booking.endTime},endTime:{$gt:booking.startTime},status:{$nin:['cancelled','declined']}}).session(session);
       if (!owner || conflict) throw Object.assign(new Error('The assigned mechanic is unavailable for this time.'), {status:409});
+      await validateScheduledMechanicAssignment(owner, booking, session);
       booking.quoteCheckout = method === 'GCash' ? 'gcash' : booking.queueKey ? 'cash' : 'pay-at-shop';
       if (booking.quoteCheckout === 'pay-at-shop') {
         booking.downPaymentAmount = 0;
@@ -1013,7 +1219,7 @@ const checkoutQuote = async (req, res) => {
       booking.status = booking.queueKey && booking.paymentStatus === 'Payment Pending' ? 'assigned' : 'confirmed';
       const settings = await ReservationSettings.getDefaults();
       booking.paymentDueAt = (booking.queueKey || method === 'GCash') && booking.downPaymentAmount > 0 ? new Date(Date.now()+settings.pendingPaymentHours*3600000) : null;
-      booking.statusHistory.push({status:booking.status,timestamp:new Date(),note:'Customer completed quote checkout.'});
+      booking.statusHistory.push({status:booking.status,timestamp:new Date(),note:'Customer completed service request quote checkout.'});
       await booking.save({session});
       await Notification.create([{audience:'admin',type:'service_quote_checkout',recordType:'service',recordId:booking._id,
         link:'/admin/transactions?type=services',message:[booking.serviceType,owner.firstName+' '+owner.lastName,'PHP '+amount.toFixed(2),dateKey,booking.startTime,method,booking.paymentStatus].join(' | ')}],{session});
@@ -1077,10 +1283,10 @@ const respondToServiceQuote = async (req, res) => {
   try {
     await session.withTransaction(async () => {
       request = await ServiceRequest.findById(req.params.id).session(session);
-      if (!request) throw Object.assign(new Error('Service booking not found.'), { status: 404 });
+      if (!request) throw Object.assign(new Error('Service request not found.'), { status: 404 });
       if (String(request.user) !== String(req.user.userId)
         && String(request.customerId) !== String(req.user.userId)) {
-        throw Object.assign(new Error('Service booking not found.'), { status: 404 });
+        throw Object.assign(new Error('Service request not found.'), { status: 404 });
       }
       const expectedStatus = action === 'cancel' ? 'quote_requested' : 'quoted';
       if (request.quoteStatus !== expectedStatus) {
@@ -1176,7 +1382,7 @@ const rateServiceRequest = async (req, res) => {
   const { id } = req.params;
   const rating = req.body?.rating;
   if (!mongoose.Types.ObjectId.isValid(id)) {
-    return res.status(404).json({ message: 'Service booking not found.' });
+    return res.status(404).json({ message: 'Service request not found.' });
   }
   if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
     return res.status(400).json({ message: 'Rating must be a whole number from 1 to 5.' });
@@ -1197,7 +1403,7 @@ const rateServiceRequest = async (req, res) => {
         _id: id,
         $or: [{ user: req.user.userId }, { customerId: req.user.userId }]
       }).session(session);
-      if (!request) throw Object.assign(new Error('Service booking not found.'), { status: 404 });
+      if (!request) throw Object.assign(new Error('Service request not found.'), { status: 404 });
       if (request.status !== 'completed') {
         throw Object.assign(new Error('You can rate a mechanic only after the service is completed.'), { status: 400 });
       }
@@ -1306,6 +1512,9 @@ module.exports = {
   submitServicePayment,
   reviewServicePayment,
   assignMechanic,
+  reassignMechanic,
+  proposeServiceReschedule,
+  getReplacementMechanics,
   getAllServiceRequests,
   getAdminServiceRequestReceipts,
   markServicePaidAtShop,

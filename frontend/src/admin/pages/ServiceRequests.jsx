@@ -1,12 +1,17 @@
 import AdminAuditHistory from "../components/AdminAuditHistory";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { adminApi as api } from "../services/adminApi";
 import { AdminDialog, AdminPageFrame } from "./ManagementPageComponents";
+import ServiceMaterialsPanel from "../../components/ServiceMaterialsPanel";
 
 function ServiceRequests() {
+  const location = useLocation();
   const [queueView, setQueueView] = useState('waiting');
   const [requests, setRequests] = useState([]);
   const [mechanics, setMechanics] = useState([]);
+  const [scheduleEntries, setScheduleEntries] = useState([]);
+  const [replacementOptions, setReplacementOptions] = useState({});
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
   const [savingId, setSavingId] = useState("");
@@ -14,11 +19,17 @@ function ServiceRequests() {
   const [transitionDraft, setTransitionDraft] = useState(null);
   const [transitionReason, setTransitionReason] = useState("");
   const [transitionRefund, setTransitionRefund] = useState("");
+  const [reassignment, setReassignment] = useState({});
+  const [reassignmentConfirmation, setReassignmentConfirmation] = useState(null);
+  const [rescheduleDrafts, setRescheduleDrafts] = useState({});
+  const focusedRequestId = useRef("");
 
   const loadRequests = () =>
-    Promise.all([api.getAdminServiceRequests(), api.getMechanics()]).then(
-      ([requestResponse, mechanicResponse]) => {
-        setRequests((requestResponse.requests || []).sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt)));
+    Promise.all([api.getAdminServiceRequests(), api.getMechanics(), api.getMechanicScheduleEntries()]).then(
+      ([requestResponse, mechanicResponse, scheduleResponse]) => {
+        setRequests((requestResponse.requests || []).sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt)
+          || String(a._id).localeCompare(String(b._id))));
+        setScheduleEntries(scheduleResponse.entries || []);
         setMechanics(
           (mechanicResponse.mechanics || mechanicResponse.data || []).filter(
             (mechanic) => mechanic.isActive !== false,
@@ -28,12 +39,23 @@ function ServiceRequests() {
     );
 
   useEffect(() => {
-    loadRequests()
+    const refreshRequests = () => loadRequests()
       .catch((loadError) =>
         setError(loadError.message || "Failed to load service requests"),
-      )
-      .finally(() => setIsLoading(false));
+      );
+    refreshRequests().finally(() => setIsLoading(false));
+    const refresh = window.setInterval(refreshRequests, 30000);
+    return () => window.clearInterval(refresh);
   }, []);
+
+  useEffect(() => {
+    const requestId = new URLSearchParams(location.search).get('requestId');
+    if (!requestId || isLoading || focusedRequestId.current === requestId) return;
+    const requestElement = document.getElementById(`service-request-${requestId}`);
+    if (!requestElement) return;
+    focusedRequestId.current = requestId;
+    requestElement.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [location.search, isLoading, requests]);
 
   const confirmAssignment = async (requestId, mechanicId) => {
     if (!mechanicId) return;
@@ -47,6 +69,70 @@ function ServiceRequests() {
     } finally {
       setSavingId("");
     }
+  };
+
+  const reassignRequest = async (request, draft) => {
+    if (!draft.mechanicId || !draft.reason?.trim()) return;
+    setSavingId(request._id);
+    setError("");
+    try {
+      await api.reassignServiceRequest(request._id, draft.mechanicId, draft.reason.trim(), Number(request.assignmentVersion || 0));
+      setReassignment((current) => ({ ...current, [request._id]: {} }));
+      await loadRequests();
+      return true;
+    } catch (saveError) {
+      setError(saveError.message || "Service request could not be reassigned");
+      return false;
+    } finally {
+      setSavingId("");
+    }
+  };
+
+  const loadReplacementOptions = async (request) => {
+    setSavingId(request._id);
+    setError("");
+    try {
+      const response = await api.getServiceReplacementMechanics(request._id);
+      setReplacementOptions((current) => ({ ...current, [request._id]: response.mechanics || [] }));
+    } catch (loadError) {
+      setError(loadError.message || "Replacement mechanics could not be loaded");
+    } finally {
+      setSavingId("");
+    }
+  };
+
+  const offerReschedule = async (request) => {
+    const draft = rescheduleDrafts[request._id] || {};
+    if (!draft.scheduledDate || !draft.startTime) return;
+    setSavingId(request._id);
+    setError("");
+    try {
+      await api.proposeServiceReschedule(request._id, draft.scheduledDate, draft.startTime);
+      await loadRequests();
+    } catch (saveError) {
+      setError(saveError.message || "Reschedule offer could not be sent");
+    } finally {
+      setSavingId("");
+    }
+  };
+
+  const confirmAttendance = async (request) => {
+    setSavingId(request._id);
+    setError("");
+    try {
+      await api.confirmServiceAttendance(request._id);
+      await loadRequests();
+    } catch (saveError) {
+      setError(saveError.message || "Attendance could not be confirmed");
+    } finally {
+      setSavingId("");
+    }
+  };
+
+  const updateServiceMaterials = (requestId, updatedRequest) => {
+    setRequests((current) => current.map((request) => request._id === requestId
+      ? { ...request, ...updatedRequest, user: request.user, mechanic: request.mechanic }
+      : request));
   };
 
   const updateStatus = async (request, status, details = {}) => {
@@ -70,7 +156,7 @@ function ServiceRequests() {
       await loadRequests();
       return true;
     } catch (saveError) {
-      setError(saveError.message || "Failed to update booking status");
+      setError(saveError.message || "Failed to update service request status");
       return false;
     } finally {
       setSavingId("");
@@ -85,7 +171,7 @@ function ServiceRequests() {
       else await api.markServicePaidAtShop(request._id);
       await loadRequests();
     } catch (saveError) {
-      setError(saveError.message || "Failed to update booking payment");
+      setError(saveError.message || "Failed to update service request payment");
     } finally {
       setSavingId("");
     }
@@ -96,6 +182,18 @@ function ServiceRequests() {
     'in-progress': ['in-progress'], completed: ['completed'], cancelled: ['declined','cancelled']
   };
   const visibleRequests = requests.filter(request => statusGroups[queueView].includes(request.status));
+  const hasScheduleConflict = (request) => {
+    if (!request.scheduledDate) return false;
+    const mechanicId = String(request.mechanic?._id || request.mechanic || request.mechanicId?._id || request.mechanicId || '');
+    const targetDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date(request.scheduledDate));
+    return scheduleEntries.some((entry) => {
+      const entryMechanicId = String(entry.mechanicId?._id || entry.mechanicId || '');
+      const start = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date(entry.startDate));
+      const end = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date(entry.endDate));
+      return mechanicId === entryMechanicId && ['pending', 'approved'].includes(entry.status) && targetDate >= start && targetDate <= end;
+    });
+  };
+  const isMechanicUnavailable = (request) => ['busy', 'on-leave'].includes(request.mechanic?.availabilityStatus);
 
   return (
     <AdminPageFrame>
@@ -108,7 +206,7 @@ function ServiceRequests() {
           )}
           <div className="mechanics-header">
             <h2>Service queue</h2>
-            <label>Show requests <select value={queueView} onChange={e => setQueueView(e.target.value)}><option value="waiting">Waiting</option><option value="in-progress">In progress</option><option value="completed">Completed</option><option value="cancelled">Canceled</option></select></label>
+            <label>Show requests <select value={queueView} onChange={e => setQueueView(e.target.value)}><option value="waiting">Waiting / assigned</option><option value="in-progress">In progress</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></select></label>
           </div>
           {isLoading ? (
             <p>Loading service requests...</p>
@@ -116,9 +214,10 @@ function ServiceRequests() {
             <p>No service requests found.</p>
           ) : (
             visibleRequests.map((request) => (
-              <article className="mechanic-card" key={request._id}>
+              <article className="mechanic-card" id={`service-request-${request._id}`} key={request._id}>
                 <div className="mechanic-header-row">
                   <div>
+                    <small>Service reference: {request.code || `SRV-${String(request._id).slice(-6).toUpperCase()}`}</small>
                     <div className="mechanic-name">
                       {request.serviceType.replaceAll("-", " ")}
                     </div>
@@ -127,11 +226,14 @@ function ServiceRequests() {
                         ? `${request.user.firstName || ""} ${request.user.lastName || ""}`.trim()
                         : request.walkInId ? "Walk-in Guest" : "Customer"}
                     </div>
+                    <p>Assigned mechanic: {request.mechanic
+                      ? `${request.mechanic.firstName || ""} ${request.mechanic.lastName || ""}`.trim() || "Mechanic"
+                      : "Unassigned"}</p>
                     <p>{request.description}</p>
                     <small>
                       {request.scheduledDate
-                        ? `Scheduled ${new Date(request.scheduledDate).toLocaleDateString("en-PH")}`
-                        : "Service queue"}{" "}
+                        ? `Legacy requested schedule ${new Intl.DateTimeFormat("en-PH", { dateStyle: "medium", timeZone: "Asia/Manila" }).format(new Date(request.scheduledDate))} · not guaranteed`
+                        : "Service queue · FIFO by request time"}{" "}
                       · Customer price: ₱
                       {Number(request.estimatedPrice || 0).toLocaleString(
                         "en-PH",
@@ -142,12 +244,24 @@ function ServiceRequests() {
                       {request.queueKey && request.paymentStatus === 'Payment Pending' && request.paymentDueAt && ' - due ' + new Date(request.paymentDueAt).toLocaleString('en-PH')}
                     </small>
                     {request.refundDecision && <small>Refund decision: {request.refundDecision}</small>}
+                    {request.scheduledDate && ['assigned', 'confirmed', 'accepted'].includes(request.status) && request.attendance?.confirmationStatus !== 'confirmed' && <p className="service-attendance-warning" role="status">{request.attendance?.confirmationStatus === 'reported-unavailable' ? 'Mechanic reported unavailable' : request.attendance?.checkInAlertedAt ? 'Needs Admin Attention: no day-of check-in' : 'Unconfirmed assignment'} · review and reassign or contact the customer.</p>}
+                    {hasScheduleConflict(request) && <p className="service-attendance-warning" role="status">Assigned mechanic has a pending or approved schedule exception on this service date.</p>}
+                    {isMechanicUnavailable(request) && <p className="service-attendance-warning" role="status">Assigned mechanic is currently {request.mechanic.availabilityStatus === 'on-leave' ? 'on leave' : 'busy'}; Admin review is required.</p>}
+                    {request.scheduleChange?.status === 'pending' && <p className="service-attendance-warning" role="status">Reschedule offer is pending customer confirmation.</p>}
                   </div>
                   <span className={`status-badge status-${request.status}`}>
-                    {request.status === 'pending' ? 'Waiting' : request.status.replaceAll("-", " ")}
+                    {request.status === 'pending' ? 'Waiting in queue' : request.status === 'assigned' ? 'Assigned to mechanic' : request.status.replaceAll("-", " ")}
                   </span>
                 </div>
                 <button type="button" className="btn-small" onClick={() => setHistoryRequestId(request._id)}>View change history</button>
+                <ServiceMaterialsPanel
+                  key={`${request._id}:${JSON.stringify(request.usedMaterials || [])}`}
+                  serviceRequest={request}
+                  editable={['in-progress', 'completed', 'cancelled'].includes(request.status)}
+                  loadInventory={api.getServiceMaterialInventory}
+                  saveMaterials={api.saveServiceMaterials}
+                  onSaved={(updatedRequest) => updateServiceMaterials(request._id, updatedRequest)}
+                />
                 <div className="mechanic-actions">
                   <select
                     aria-label={`Assign mechanic for ${request.serviceType}`}
@@ -168,6 +282,22 @@ function ServiceRequests() {
                       </option>
                     ))}
                   </select>
+                  {['assigned', 'confirmed', 'accepted'].includes(request.status) && <>
+                    <button className="btn-small" type="button" disabled={savingId === request._id} onClick={() => loadReplacementOptions(request)}>View qualified replacements</button>
+                    <select aria-label={`Replacement mechanic for ${request.serviceType}`} value={reassignment[request._id]?.mechanicId || ""} disabled={savingId === request._id} onChange={(event) => setReassignment((current) => ({ ...current, [request._id]: { ...current[request._id], mechanicId: event.target.value } }))}>
+                      <option value="">Choose replacement</option>
+                      {(replacementOptions[request._id] || []).map((mechanic) => <option key={mechanic.id} value={mechanic.id}>{mechanic.firstName} {mechanic.lastName} · {mechanic.specialization}</option>)}
+                    </select>
+                    {replacementOptions[request._id]?.length === 0 && <small>No qualified replacement available for this request.</small>}
+                    <input aria-label={`Reassignment reason for ${request.serviceType}`} placeholder="Reason for reassignment" maxLength="300" value={reassignment[request._id]?.reason || ""} onChange={(event) => setReassignment((current) => ({ ...current, [request._id]: { ...current[request._id], reason: event.target.value } }))} />
+                    <button className="btn-small btn-edit" type="button" disabled={savingId === request._id || !reassignment[request._id]?.mechanicId || (reassignment[request._id]?.reason || "").trim().length < 3} onClick={() => {
+                      const draft = reassignment[request._id] || {};
+                      const replacement = (replacementOptions[request._id] || []).find((item) => item.id === draft.mechanicId);
+                      if (replacement) setReassignmentConfirmation({ request, replacement, draft });
+                    }}>Reassign Mechanic</button>
+                    {request.scheduledDate && <><input aria-label={`Proposed date for ${request.serviceType}`} type="date" value={rescheduleDrafts[request._id]?.scheduledDate || ""} onChange={(event) => setRescheduleDrafts((current) => ({ ...current, [request._id]: { ...current[request._id], scheduledDate: event.target.value } }))} /><input aria-label={`Proposed time for ${request.serviceType}`} type="time" value={rescheduleDrafts[request._id]?.startTime || ""} onChange={(event) => setRescheduleDrafts((current) => ({ ...current, [request._id]: { ...current[request._id], startTime: event.target.value } }))} /><button className="btn-small" type="button" disabled={savingId === request._id || !rescheduleDrafts[request._id]?.scheduledDate || !rescheduleDrafts[request._id]?.startTime} onClick={() => offerReschedule(request)}>Offer reschedule</button></>}
+                  </>}
+                  {request.scheduledDate && request.attendance?.confirmationStatus !== 'confirmed' && <button className="btn-small" type="button" disabled={savingId === request._id} onClick={() => confirmAttendance(request)}>Confirm attendance</button>}
                   <select
                     aria-label={`Update status for ${request.serviceType}`}
                     value={request.status}
@@ -206,9 +336,24 @@ function ServiceRequests() {
       {historyRequestId && <AdminDialog title="Service change history" onClose={() => setHistoryRequestId(null)}>
         <AdminAuditHistory key={historyRequestId} recordType="service" recordId={historyRequestId} />
       </AdminDialog>}
+      {reassignmentConfirmation && <AdminDialog
+        title="Confirm mechanic reassignment"
+        onClose={() => setReassignmentConfirmation(null)}
+        footer={<div className="admin-dialog-actions">
+          <button className="btn-small" type="button" onClick={() => setReassignmentConfirmation(null)}>Cancel</button>
+          <button className="btn-small btn-edit" type="button" disabled={savingId === reassignmentConfirmation.request._id} onClick={async () => {
+            const saved = await reassignRequest(reassignmentConfirmation.request, reassignmentConfirmation.draft);
+            if (saved) setReassignmentConfirmation(null);
+          }}>{savingId === reassignmentConfirmation.request._id ? "Reassigning..." : "Confirm reassignment"}</button>
+        </div>}
+      >
+        <p>Reassign service {reassignmentConfirmation.request.code || reassignmentConfirmation.request._id} to {reassignmentConfirmation.replacement.firstName} {reassignmentConfirmation.replacement.lastName}?</p>
+        <p>The existing service date, price, payment status, and accepted quotation will remain unchanged.</p>
+        <p>Reason: {reassignmentConfirmation.draft.reason.trim()}</p>
+      </AdminDialog>}
       {transitionDraft && (
         <AdminDialog
-          title={transitionDraft.status === "declined" ? "Decline service booking" : "Cancel service booking"}
+          title={transitionDraft.status === "declined" ? "Decline service request" : "Cancel service request"}
           onClose={() => setTransitionDraft(null)}
           footer={<div className="admin-dialog-actions">
             <button className="btn-small" type="button" onClick={() => setTransitionDraft(null)}>Cancel</button>

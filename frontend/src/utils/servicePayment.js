@@ -40,28 +40,35 @@ export function getServicePaymentSummary(booking = {}) {
 }
 
 export function getServiceBookingStatus(booking = {}) {
-  if (booking.status === 'in-progress') return 'In progress';
-  if (booking.queueKey && !['completed','cancelled','declined'].includes(booking.status) && booking.quoteCheckout !== 'awaiting' && booking.paymentStatus === 'Payment Pending' && booking.paymentMethod === 'Cash') return 'Pending cash payment';
-  if ((booking.walkInId || booking.queueKey) && !booking.quoteStatus && ['pending','accepted','assigned','confirmed'].includes(booking.status)) return 'Waiting';
+  if (booking.status === 'in-progress') return 'In Progress';
+  if (['completed', 'cancelled', 'declined'].includes(booking.status)) {
+    return booking.status === 'declined' ? 'Cancelled' : booking.status[0].toUpperCase() + booking.status.slice(1);
+  }
+  if (booking.quoteStatus === 'cancelled') return 'Cancelled';
+  if (booking.quoteStatus === 'quote_requested') return 'Awaiting Quotation';
+  if (booking.quoteStatus === 'quoted') return 'Awaiting Customer Approval';
+  if (booking.quoteStatus === 'accepted' && booking.quoteCheckout === 'awaiting') return 'Awaiting Payment';
+  if (booking.queueKey && booking.paymentStatus === 'Payment Pending' && booking.paymentMethod === 'Cash') return 'Awaiting Cash Payment';
+  if (booking.queueKey && booking.paymentStatus === 'Payment Pending' && booking.paymentMethod === 'GCash') return 'Awaiting Payment';
+  if ((booking.walkInId || booking.queueKey) && ['pending','accepted','confirmed'].includes(booking.status)) return 'Waiting in Queue';
+  if ((booking.walkInId || booking.queueKey) && booking.status === 'assigned') return 'Assigned to Mechanic';
   if (booking.quoteStatus === 'accepted') {
-    if (['cancelled','completed','declined'].includes(booking.status)) return booking.status[0].toUpperCase()+booking.status.slice(1);
-    if (booking.status === 'in-progress') return 'In progress';
-    if (booking.quoteCheckout === 'awaiting') return 'Awaiting checkout';
-    if (booking.status === 'confirmed') return 'Confirmed';
+    if (booking.quoteCheckout === 'awaiting') return 'Awaiting Payment';
+    if (['confirmed', 'assigned'].includes(booking.status)) return 'Assigned to Mechanic';
+    if (booking.paymentStatus === 'Payment Submitted') return 'Payment Submitted';
+    if (['Confirmed', 'Paid at shop'].includes(booking.paymentStatus)) {
+      return booking.mechanic ? 'Assigned to Mechanic' : 'Waiting in Queue';
+    }
+    return 'Awaiting Payment';
   }
   const quoteStatuses = {
-    quote_requested: 'Awaiting quote',
-    quoted: 'Quote ready',
-    accepted: 'Accepted',
-    rejected: 'Rejected',
-    declined: 'Declined by mechanic',
-    cancelled: 'Cancelled'
+    rejected: 'Quotation Rejected',
+    declined: 'Declined by Mechanic'
   };
   if (quoteStatuses[booking.quoteStatus]) return quoteStatuses[booking.quoteStatus];
-  if (booking.status === 'completed') return 'Completed';
-  if (booking.status === 'cancelled') return 'Cancelled';
   if (booking.paymentStatus === 'Payment Submitted') return 'Payment Submitted';
-  if (booking.paymentStatus === 'Payment Pending') return 'Payment Pending';
-  if (['Confirmed', 'Paid at shop'].includes(booking.paymentStatus)) return 'Confirmed';
+  if (booking.paymentStatus === 'Payment Pending') return 'Awaiting Payment';
+  if (['Confirmed', 'Paid at shop'].includes(booking.paymentStatus) && booking.mechanic) return 'Assigned to Mechanic';
+  if (['Confirmed', 'Paid at shop'].includes(booking.paymentStatus)) return 'Waiting in Queue';
   return String(booking.status || 'pending').replace(/^./, (letter) => letter.toUpperCase());
 }

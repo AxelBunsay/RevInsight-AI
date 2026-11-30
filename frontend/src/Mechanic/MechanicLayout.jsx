@@ -45,14 +45,27 @@ export default function MechanicLayout() {
 
   useEffect(() => {
     let active = true;
-    getMechanicNotifications().then(({ notifications: items, unreadCount: count }) => {
+    const loadNotifications = () => getMechanicNotifications().then(({ notifications: items, unreadCount: count }) => {
       if (active) {
         setNotifications(items);
         setUnreadCount(count);
         setProfile(getAuthUser('mechanic') || {});
+        setNotificationError('');
       }
     }).catch((error) => { if (active) setNotificationError(error.message || 'Notifications could not be loaded.'); });
-    return () => { active = false; };
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') loadNotifications();
+    };
+    loadNotifications();
+    const interval = window.setInterval(loadNotifications, 30000);
+    window.addEventListener('focus', loadNotifications);
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      window.removeEventListener('focus', loadNotifications);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+    };
   }, [location.pathname]);
 
   const openNotification = async (item) => {

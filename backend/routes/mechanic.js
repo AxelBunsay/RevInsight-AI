@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const mechanicController = require('../controllers/mechanic');
 const notifications = require('../controllers/notificationController');
+const mechanicSchedule = require('../controllers/mechanicScheduleController');
 const createLoginRateLimit = require('../middleware/loginRateLimit');
 const { adminOnly } = require('../middleware/auth');
 const { authorizeRoles } = require('../middleware/authorize');
@@ -19,6 +20,11 @@ router.post('/create', adminOnly, validateCreateMechanic, mechanicController.cre
 // Protected list for admin dashboard (frontend) to show persisted mechanics
 router.get('/all', adminOnly, mechanicController.listAllMechanics);
 router.get('/available', authorizeRoles('customer'), mechanicController.listAvailableMechanics);
+router.get('/schedule', authorizeRoles('mechanic'), mechanicSchedule.getMySchedule);
+router.post('/schedule', authorizeRoles('mechanic'), mechanicSchedule.createScheduleEntry);
+router.get('/schedule/admin', adminOnly, mechanicSchedule.listAdminSchedule);
+router.post('/schedule/:id/review', adminOnly, mechanicSchedule.reviewScheduleEntry);
+router.post('/schedule/:id/override', adminOnly, mechanicSchedule.overrideScheduleEntry);
 
 // SPECIFIC ROUTES MUST COME BEFORE GENERIC /:id ROUTES
 // Protected routes (mechanic only) - SPECIFIC /profile routes

@@ -4,18 +4,15 @@ import { api } from '../../services/api';
 import ShopProductCard from './ShopProductCard';
 import { CustomerPage } from './CustomerLayout';
 import { selectLandingProducts, selectLandingServices, shouldShowFeaturedProducts } from './landingData';
-import { getProductModalSearch } from './productDetailHelpers';
+import { getProductAvailability, getProductModalSearch, getVariantAvailability } from './productDetailHelpers';
 import { ServiceCard } from './Services';
 import '../styles/landing.css';
 
 const productAvailability = (product) => {
   const variants = product.variants || [];
-  const availableVariants = variants.filter((variant) => Math.max(
-    0,
-    Number(variant.available ?? (Number(variant.stock || 0) - Number(variant.reservedQty || 0)))
-  ) > 0);
-  const availableStock = Math.max(0, Number(product.quantity || 0) - Number(product.reservedQty || 0));
-  return { variants, availableVariants, availableStock, isAvailable: variants.length ? availableVariants.length > 0 : availableStock > 0 };
+  const availableVariants = variants.filter((variant) => getVariantAvailability(variant) > 0);
+  const { availableQuantity: availableStock, availabilityStatus } = getProductAvailability(product);
+  return { variants, availableVariants, availableStock, availabilityStatus, isAvailable: variants.length ? availableVariants.length > 0 : availableStock > 0 };
 };
 
 function categoryIcon() {
@@ -27,7 +24,7 @@ function categoryIcon() {
 }
 
 function featuredProductCard(product, downPaymentPercent) {
-  const { variants, availableVariants, availableStock } = productAvailability(product);
+  const { variants, availableVariants, availableStock, availabilityStatus } = productAvailability(product);
   const price = variants.length
     ? Math.min(...availableVariants.map((variant) => Number(variant.price)))
     : Number(product.price);
@@ -44,6 +41,7 @@ function featuredProductCard(product, downPaymentPercent) {
     price={price}
     downPayment={downPayment}
     downPaymentPercent={percent}
+    availabilityStatus={availabilityStatus}
     isOutOfStock={false}
     categoryIcon={categoryIcon}
   />;
