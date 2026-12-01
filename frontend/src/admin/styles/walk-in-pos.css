@@ -1,11 +1,681 @@
-.walk-in-pos { margin-bottom: 1rem; }
-.walk-in-pos fieldset { display: grid; gap: .75rem; border: 0; padding: 1rem 0 0; min-width: 0; }
-.walk-in-pos legend { font-weight: 700; }
-.walk-in-pos label { display: grid; gap: .3rem; }
-.walk-in-pos input, .walk-in-pos select { padding: .5rem; max-width: 100%; }
-.walk-in-pos form { display: grid; gap: .5rem; }
-.walk-in-pos button { justify-self: start; }
-.walk-in-pos h3, .walk-in-pos p { margin: 0; overflow-wrap: anywhere; }
-@media (min-width: 48rem) {
-  .walk-in-pos fieldset { max-width: 42rem; }
+.admin-root .admin-management-page .walk-in-pos-launcher {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 14px;
+}
+
+.admin-root .admin-management-page .walk-in-pos__launch {
+  display: inline-flex;
+  min-height: 42px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 15px;
+  border: 1px solid var(--brand);
+  border-radius: 10px;
+  background: var(--brand);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.admin-root .admin-management-page .walk-in-pos__launch:hover {
+  border-color: #d9560c;
+  background: #d9560c;
+}
+
+.admin-root .admin-management-page .walk-in-pos__launch-icon {
+  font-size: 18px;
+  line-height: 1;
+}
+
+.admin-root.admin-modal-portal.walk-in-pos-portal {
+  display: contents;
+}
+
+.admin-root.admin-modal-portal.walk-in-pos-portal .admin-management-page {
+  display: contents;
+}
+
+.admin-root .walk-in-pos__backdrop {
+  position: fixed;
+  z-index: 1200;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgb(35 22 15 / 52%);
+}
+
+.admin-root .walk-in-pos__dialog {
+  position: relative;
+  display: flex;
+  width: min(1060px, 100%);
+  max-height: min(860px, calc(100dvh - 40px));
+  min-height: min(560px, calc(100dvh - 40px));
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--bg);
+  box-shadow: 0 18px 60px rgb(35 22 15 / 24%);
+  outline: none;
+}
+
+.admin-root .walk-in-pos__dialog:focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 3px;
+}
+
+.admin-root .walk-in-pos__header {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  display: flex;
+  min-height: 70px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 13px 20px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.admin-root .walk-in-pos__eyebrow {
+  margin: 0 0 2px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+.admin-root .walk-in-pos__header h2 {
+  margin: 0;
+  color: var(--brown);
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.admin-root .walk-in-pos__close {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.admin-root .walk-in-pos__close:hover {
+  background: #fff3e8;
+}
+
+.admin-root .walk-in-pos__body {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: auto;
+  padding: 14px 18px;
+  overscroll-behavior: contain;
+}
+
+.admin-root .walk-in-pos__tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 13px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #f7eee7;
+}
+
+.admin-root .walk-in-pos__tabs button {
+  min-height: 32px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.admin-root .walk-in-pos__tabs button.is-active {
+  background: var(--surface);
+  color: var(--brown);
+  box-shadow: 0 1px 3px rgb(60 35 10 / 10%);
+}
+
+.admin-root .walk-in-pos__workspace {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1.35fr) minmax(300px, .85fr);
+  align-items: start;
+  gap: 14px;
+}
+
+.admin-root .walk-in-pos__catalog,
+.admin-root .walk-in-pos__cart,
+.admin-root .walk-in-pos__receipt-view {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.admin-root .walk-in-pos__catalog-heading,
+.admin-root .walk-in-pos__cart-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.admin-root .walk-in-pos__catalog-heading h3,
+.admin-root .walk-in-pos__cart-heading h3 {
+  margin: 0;
+  color: var(--brown);
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.admin-root .walk-in-pos__catalog-heading p {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.admin-root .walk-in-pos__cart-heading > span {
+  display: grid;
+  min-width: 23px;
+  height: 23px;
+  place-items: center;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #fff0e5;
+  color: var(--brown);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.admin-root .walk-in-pos__search {
+  position: relative;
+  display: block;
+  margin-bottom: 10px;
+}
+
+.admin-root .walk-in-pos__search-icon {
+  position: absolute;
+  top: 50%;
+  left: 10px;
+  color: var(--muted);
+  font-size: 20px;
+  line-height: 1;
+  pointer-events: none;
+  transform: translateY(-55%);
+}
+
+.admin-root .walk-in-pos__search input,
+.admin-root .walk-in-pos__field input,
+.admin-root .walk-in-pos__field select,
+.admin-root .walk-in-pos__receipt-form input,
+.admin-root .walk-in-pos__receipt-form select {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+}
+
+.admin-root .walk-in-pos__search input {
+  min-height: 40px;
+  padding-left: 35px;
+}
+
+.admin-root .walk-in-pos__search input:focus-visible,
+.admin-root .walk-in-pos__field input:focus-visible,
+.admin-root .walk-in-pos__field select:focus-visible,
+.admin-root .walk-in-pos__receipt-form input:focus-visible {
+  border-color: var(--brand);
+  outline: 2px solid color-mix(in srgb, var(--brand) 24%, transparent);
+  outline-offset: 1px;
+}
+
+.admin-root .walk-in-pos__product-list {
+  display: grid;
+  max-height: 430px;
+  gap: 7px;
+  overflow: auto;
+  padding-right: 2px;
+  overscroll-behavior: contain;
+}
+
+.admin-root .walk-in-pos__product {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px;
+  border: 1px solid #f0e5dc;
+  border-radius: 9px;
+  background: #fffdfa;
+}
+
+.admin-root .walk-in-pos__product.is-unavailable {
+  background: #faf7f4;
+  opacity: .7;
+}
+
+.admin-root .walk-in-pos__product-info {
+  min-width: 0;
+}
+
+.admin-root .walk-in-pos__product-info h4 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.admin-root .walk-in-pos__product-info p {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+
+.admin-root .walk-in-pos__product-info .walk-in-pos__product-stock {
+  color: #5c6e35;
+  font-weight: 700;
+}
+
+.admin-root .walk-in-pos__product.is-unavailable .walk-in-pos__product-stock {
+  color: var(--bad);
+}
+
+.admin-root .walk-in-pos__product-action {
+  display: grid;
+  flex: 0 0 auto;
+  justify-items: end;
+  gap: 6px;
+}
+
+.admin-root .walk-in-pos__product-action strong {
+  color: var(--brown);
+  font-size: 12px;
+}
+
+.admin-root .walk-in-pos__add,
+.admin-root .walk-in-pos__checkout {
+  min-height: 34px;
+  padding: 6px 11px;
+  border: 1px solid var(--brand);
+  border-radius: 8px;
+  background: var(--brand);
+  color: #fff;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.admin-root .walk-in-pos__add:hover:not(:disabled),
+.admin-root .walk-in-pos__checkout:hover:not(:disabled) {
+  border-color: #d9560c;
+  background: #d9560c;
+}
+
+.admin-root .walk-in-pos__add:disabled,
+.admin-root .walk-in-pos__checkout:disabled {
+  cursor: not-allowed;
+  opacity: .5;
+}
+
+.admin-root .walk-in-pos__cart {
+  display: grid;
+  gap: 12px;
+}
+
+.admin-root .walk-in-pos__cart-heading {
+  margin-bottom: 0;
+}
+
+.admin-root .walk-in-pos__cart-empty,
+.admin-root .walk-in-pos__state {
+  padding: 18px 10px;
+  border: 1px dashed var(--line);
+  border-radius: 9px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.admin-root .walk-in-pos__state {
+  margin-top: 10px;
+  background: #fffdfa;
+}
+
+.admin-root .walk-in-pos__cart-list {
+  display: grid;
+  max-height: 270px;
+  gap: 10px;
+  overflow: auto;
+  margin: 0;
+  padding: 0 3px 0 0;
+  list-style: none;
+  overscroll-behavior: contain;
+}
+
+.admin-root .walk-in-pos__cart-item {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 7px 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #f0e5dc;
+}
+
+.admin-root .walk-in-pos__cart-item-info {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.admin-root .walk-in-pos__cart-item-info strong {
+  color: var(--ink);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.admin-root .walk-in-pos__cart-item-info span {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.admin-root .walk-in-pos__quantity {
+  display: inline-flex;
+  height: 29px;
+  align-items: center;
+  gap: 7px;
+  padding: 2px 4px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+
+.admin-root .walk-in-pos__quantity button {
+  display: grid;
+  width: 23px;
+  height: 23px;
+  place-items: center;
+  border: 0;
+  border-radius: 5px;
+  background: #fff0e5;
+  color: var(--brown);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.admin-root .walk-in-pos__quantity button:disabled {
+  cursor: not-allowed;
+  opacity: .45;
+}
+
+.admin-root .walk-in-pos__quantity span {
+  min-width: 13px;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.admin-root .walk-in-pos__remove {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--bad);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.admin-root .walk-in-pos__field {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.admin-root .walk-in-pos__receipt-view {
+  max-width: 640px;
+  margin: 0 auto;
+}
+
+.admin-root .walk-in-pos__receipt-form {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 13px;
+}
+
+.admin-root .walk-in-pos__inline-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+}
+
+.admin-root .walk-in-pos__receipt-form .btn-small,
+.admin-root .walk-in-pos__receipt-details .btn-small,
+.admin-root .walk-in-pos__confirm .btn-small {
+  min-height: 36px;
+  padding: 6px 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.admin-root .walk-in-pos__receipt-details {
+  display: grid;
+  justify-items: start;
+  gap: 9px;
+}
+
+.admin-root .walk-in-pos__receipt-details h3 {
+  margin: 0;
+  color: var(--brown);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.admin-root .walk-in-pos__receipt-details p {
+  margin: 0;
+  color: var(--ink);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.admin-root .walk-in-pos__receipt-details .walk-in-pos__receipt-total {
+  color: var(--brown);
+  font-size: 14px;
+}
+
+.admin-root .walk-in-pos__receipt-details .walk-in-pos__checkout {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: #fff;
+}
+
+.admin-root .walk-in-pos__footer {
+  position: sticky;
+  z-index: 2;
+  bottom: 0;
+  display: flex;
+  min-height: 72px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.admin-root .walk-in-pos__total {
+  display: grid;
+  gap: 1px;
+}
+
+.admin-root .walk-in-pos__total span {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.admin-root .walk-in-pos__total strong {
+  color: var(--brown);
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.admin-root .walk-in-pos__footer .walk-in-pos__checkout {
+  min-height: 40px;
+  max-width: 65%;
+  padding: 8px 15px;
+  font-size: 12px;
+}
+
+.admin-root .walk-in-pos__error {
+  margin: 0 0 10px;
+  color: var(--bad);
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.admin-root .walk-in-pos__confirm-backdrop {
+  position: absolute;
+  z-index: 4;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgb(35 22 15 / 42%);
+}
+
+.admin-root .walk-in-pos__confirm {
+  width: min(390px, 100%);
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 12px 36px rgb(35 22 15 / 18%);
+}
+
+.admin-root .walk-in-pos__confirm h3 {
+  margin: 0;
+  color: var(--brown);
+  font-size: 15px;
+}
+
+.admin-root .walk-in-pos__confirm p {
+  margin: 7px 0 15px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.admin-root .walk-in-pos__confirm > div {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.admin-root .walk-in-pos__confirm .walk-in-pos__confirm-discard {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: #fff;
+}
+
+.admin-root .walk-in-pos__dialog :focus-visible,
+.admin-root .walk-in-pos__launch:focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 2px;
+}
+
+@media (max-width: 760px) {
+  .admin-root .walk-in-pos__backdrop {
+    padding: 10px;
+  }
+
+  .admin-root .walk-in-pos__dialog {
+    max-height: calc(100dvh - 20px);
+    min-height: min(500px, calc(100dvh - 20px));
+  }
+
+  .admin-root .walk-in-pos__workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin-root .walk-in-pos__product-list {
+    max-height: 300px;
+  }
+
+  .admin-root .walk-in-pos__cart-list {
+    max-height: 230px;
+  }
+}
+
+@media (max-width: 420px) {
+  .admin-root .walk-in-pos__header {
+    min-height: 62px;
+    padding: 10px 12px;
+  }
+
+  .admin-root .walk-in-pos__body {
+    padding: 10px;
+  }
+
+  .admin-root .walk-in-pos__footer {
+    min-height: 64px;
+    padding: 9px 12px;
+  }
+
+  .admin-root .walk-in-pos__footer .walk-in-pos__checkout {
+    max-width: 62%;
+    padding: 7px 9px;
+  }
+
+  .admin-root .walk-in-pos__inline-controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
