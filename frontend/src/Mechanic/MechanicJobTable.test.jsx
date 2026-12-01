@@ -46,6 +46,46 @@ describe('mechanic job cards', () => {
 });
 
 describe('mechanic job completion balance prompt', () => {
+  it('lets an assigned mechanic propose an internal work date and time for Admin review', () => {
+    const markup = renderToStaticMarkup(
+      <JobDialog
+        job={{ ...exampleJob, workSchedule: { status: 'not-proposed' } }}
+        onClose={() => {}}
+        actions={[]}
+        onAction={() => {}}
+        busy={false}
+      />
+    );
+
+    expect(markup).toContain('Set work schedule');
+    expect(markup).toContain('Proposed work date');
+    expect(markup).toContain('Proposed start time');
+    expect(markup).toContain('Scheduling notes (optional)');
+    expect(markup).not.toContain('submit another proposal');
+  });
+
+  it('shows a pending schedule as unconfirmed and prevents a duplicate proposal', () => {
+    const markup = renderToStaticMarkup(
+      <JobDialog
+        job={{
+          ...exampleJob,
+          workSchedule: {
+            status: 'pending-review',
+            proposedDate: '2027-01-15T00:00:00.000Z',
+            proposedStartTime: '12:00'
+          }
+        }}
+        onClose={() => {}}
+        actions={[]}
+        onAction={() => {}}
+        busy={false}
+      />
+    );
+
+    expect(markup).toContain('Pending Admin confirmation');
+    expect(markup).not.toContain('Set work schedule');
+  });
+
   it('renders the accept, start, and complete actions with their expected labels', () => {
     const markup = renderToStaticMarkup(
       <JobDialog

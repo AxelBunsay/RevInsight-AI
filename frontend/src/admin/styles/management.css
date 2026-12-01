@@ -999,6 +999,50 @@
   color: #70480b;
   font-size: 12px;
 }
+.admin-root .admin-management-page .service-work-schedule-review {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid #e8c994;
+  border-radius: 8px;
+  background: #fffaf0;
+}
+.admin-root .admin-management-page .service-work-schedule-review > strong,
+.admin-root .admin-management-page .service-work-schedule-confirmed {
+  color: #70480b;
+  font-size: 12px;
+}
+.admin-root .admin-management-page .service-work-schedule-review p {
+  margin: 0;
+  color: #6b5440;
+  font-size: 12px;
+}
+.admin-root .admin-management-page .service-work-schedule-review label {
+  display: grid;
+  gap: 5px;
+  color: #6b5440;
+  font-size: 11px;
+}
+.admin-root .admin-management-page .service-work-schedule-review input {
+  min-height: 38px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.admin-root .admin-management-page .service-work-schedule-review__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.admin-root .admin-management-page .service-work-schedule-confirmed {
+  margin: 10px 0;
+  padding: 8px 10px;
+  border-left: 3px solid #4d9b6b;
+  background: #eef9f1;
+}
 .admin-root .admin-management-page .mechanic-actions input {
   min-width: 150px;
   min-height: 40px;

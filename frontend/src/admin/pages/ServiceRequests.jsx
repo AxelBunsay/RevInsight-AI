@@ -22,6 +22,7 @@ function ServiceRequests() {
   const [reassignment, setReassignment] = useState({});
   const [reassignmentConfirmation, setReassignmentConfirmation] = useState(null);
   const [rescheduleDrafts, setRescheduleDrafts] = useState({});
+  const [scheduleReviewReasons, setScheduleReviewReasons] = useState({});
   const focusedRequestId = useRef("");
 
   const loadRequests = () =>
@@ -113,6 +114,22 @@ function ServiceRequests() {
       setError(saveError.message || "Reschedule offer could not be sent");
     } finally {
       setSavingId("");
+    }
+  };
+
+  const reviewWorkSchedule = async (request, action) => {
+    const reason = scheduleReviewReasons[request._id] || '';
+    if (action !== 'confirm' && reason.trim().length < 3) return;
+    setSavingId(request._id);
+    setError('');
+    try {
+      await api.reviewServiceWorkSchedule(request._id, action, reason.trim());
+      setScheduleReviewReasons((current) => ({ ...current, [request._id]: '' }));
+      await loadRequests();
+    } catch (saveError) {
+      setError(saveError.message || 'Work schedule review could not be saved.');
+    } finally {
+      setSavingId('');
     }
   };
 
@@ -248,6 +265,20 @@ function ServiceRequests() {
                     {hasScheduleConflict(request) && <p className="service-attendance-warning" role="status">Assigned mechanic has a pending or approved schedule exception on this service date.</p>}
                     {isMechanicUnavailable(request) && <p className="service-attendance-warning" role="status">Assigned mechanic is currently {request.mechanic.availabilityStatus === 'on-leave' ? 'on leave' : 'busy'}; Admin review is required.</p>}
                     {request.scheduleChange?.status === 'pending' && <p className="service-attendance-warning" role="status">Reschedule offer is pending customer confirmation.</p>}
+                    {request.workSchedule?.status === 'needs-admin-attention' && <p className="service-attendance-warning" role="status">The confirmed work schedule conflicts with the assigned mechanic’s approved availability. Needs Admin Attention; no replacement or new time has been promised.</p>}
+                    {request.workSchedule?.status === 'pending-review' && <section className="service-work-schedule-review" aria-label={`Schedule review for ${request.serviceType}`}>
+                      <strong>Work schedule needs review</strong>
+                      <p>Proposed {new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeZone: 'Asia/Manila' }).format(new Date(request.workSchedule.proposedDate))} at {request.workSchedule.proposedStartTime} · internal schedule, not yet confirmed to the customer.</p>
+                      <label>Reason for rejection or requested changes
+                        <input maxLength="300" value={scheduleReviewReasons[request._id] || ''} onChange={(event) => setScheduleReviewReasons((current) => ({ ...current, [request._id]: event.target.value }))} />
+                      </label>
+                      <div className="service-work-schedule-review__actions">
+                        <button className="btn-small btn-edit" type="button" disabled={savingId === request._id} onClick={() => reviewWorkSchedule(request, 'confirm')}>Confirm schedule</button>
+                        <button className="btn-small" type="button" disabled={savingId === request._id || (scheduleReviewReasons[request._id] || '').trim().length < 3} onClick={() => reviewWorkSchedule(request, 'request-changes')}>Request different schedule</button>
+                        <button className="btn-small" type="button" disabled={savingId === request._id || (scheduleReviewReasons[request._id] || '').trim().length < 3} onClick={() => reviewWorkSchedule(request, 'reject')}>Reject proposal</button>
+                      </div>
+                    </section>}
+                    {request.workSchedule?.status === 'confirmed' && request.workSchedule.confirmedDate && <p className="service-work-schedule-confirmed">Confirmed work schedule: {new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeZone: 'Asia/Manila' }).format(new Date(request.workSchedule.confirmedDate))} at {request.workSchedule.confirmedStartTime}</p>}
                   </div>
                   <span className={`status-badge status-${request.status}`}>
                     {request.status === 'pending' ? 'Waiting in queue' : request.status === 'assigned' ? 'Assigned to mechanic' : request.status.replaceAll("-", " ")}
