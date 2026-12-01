@@ -53,7 +53,11 @@ function ServiceReservationCard({ reservation }) {
       <div>
         <span className="customer-cart-item-kind">SERVICE · {reservation.id}</span>
         <h2>{reservation.name}</h2>
-        <p>{reservation.pricePerUnit ? `${serviceUnitSummary(reservation.units, reservation.unitLabel)} · ` : ''}{reservation.bookingDate} at {reservation.timeSlot} · {reservation.vehicle}</p>
+        <p>{reservation.pricePerUnit ? `${serviceUnitSummary(reservation.units, reservation.unitLabel)} · ` : ''}{reservation.scheduleStatus === 'needs-admin-attention' ? 'Work schedule needs Admin review' : reservation.confirmedDate ? 'Work schedule confirmed' : reservation.queueRequest ? 'Service queue · no work date confirmed' : `${reservation.bookingDate} at ${reservation.timeSlot}`} · {reservation.vehicle}</p>
+        <p>Assigned mechanic: {reservation.mechanicName || 'Awaiting assignment'}</p>
+        {reservation.confirmedDate && <p>Confirmed work schedule: {reservation.confirmedDate} at {reservation.confirmedStartTime}</p>}
+        {reservation.scheduleStatus === 'pending-review' && <p role="status">Proposed work schedule: {reservation.proposedDate} at {reservation.proposedStartTime} · Pending Confirmation</p>}
+        {reservation.scheduleStatus === 'needs-admin-attention' && <p role="status">The previous planned time needs Admin review. The shop will contact you before confirming any change.</p>}
       </div>
       <span className="customer-status-pill">{reservation.status}</span>
     </div>
@@ -91,6 +95,17 @@ export default function Reservations() {
             name: formatServiceName(booking.serviceType || 'Service booking', booking.units, booking.unitLabel),
             bookingDate: booking.scheduledDate ? new Date(booking.scheduledDate).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila' }) : 'Date to be confirmed',
             timeSlot: [booking.startTime, booking.endTime].filter(Boolean).join(' - '),
+            queueRequest: Boolean(booking.queueKey),
+            mechanicName: [booking.mechanic?.firstName, booking.mechanic?.lastName].filter(Boolean).join(' '),
+            scheduleStatus: booking.workSchedule?.status,
+            confirmedDate: ['confirmed', 'pending-review'].includes(booking.workSchedule?.status) && booking.workSchedule?.confirmedDate
+              ? new Date(booking.workSchedule.confirmedDate).toLocaleDateString('en-PH', { dateStyle: 'medium', timeZone: 'Asia/Manila' })
+              : '',
+            confirmedStartTime: booking.workSchedule?.confirmedStartTime || '',
+            proposedDate: booking.workSchedule?.proposedDate
+              ? new Date(booking.workSchedule.proposedDate).toLocaleDateString('en-PH', { dateStyle: 'medium', timeZone: 'Asia/Manila' })
+              : '',
+            proposedStartTime: booking.workSchedule?.proposedStartTime || '',
             vehicle: booking.vehicle || '',
             price: booking.estimatedPrice,
             servicePriceTotal: booking.servicePriceTotal,

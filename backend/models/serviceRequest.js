@@ -26,6 +26,46 @@ const serviceMaterialSchema = new mongoose.Schema({
   recordedAt: { type: Date, required: true, default: Date.now }
 }, { _id: true });
 
+const workScheduleHistorySchema = new mongoose.Schema({
+  action: { type: String, enum: ['proposed', 'confirmed', 'rejected', 'changes-requested', 'mechanic-reassigned', 'customer-accepted-reschedule', 'schedule-invalidated'], required: true },
+  serviceRequestId: { type: mongoose.Schema.Types.ObjectId, required: true },
+  serviceReference: { type: String, required: true },
+  mechanicId: { type: mongoose.Schema.Types.ObjectId, ref: 'Mechanic', required: true },
+  actorId: { type: mongoose.Schema.Types.ObjectId, required: true },
+  actorRole: { type: String, enum: ['mechanic', 'admin'], required: true },
+  adminId: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: null },
+  proposedDate: { type: Date, default: null },
+  proposedStartTime: { type: String, default: null },
+  confirmedDate: { type: Date, default: null },
+  confirmedStartTime: { type: String, default: null },
+  previousDate: { type: Date, default: null },
+  previousStartTime: { type: String, default: null },
+  timestamp: { type: Date, default: Date.now },
+  note: { type: String, default: '', maxlength: 300 }
+}, { _id: false });
+
+const workScheduleSchema = new mongoose.Schema({
+  status: {
+    type: String,
+    enum: ['not-proposed', 'pending-review', 'confirmed', 'rejected', 'changes-requested', 'needs-admin-attention'],
+    default: 'not-proposed'
+  },
+  mechanicId: { type: mongoose.Schema.Types.ObjectId, ref: 'Mechanic', default: null },
+  proposedDate: { type: Date, default: null },
+  proposedStartTime: { type: String, default: null },
+  proposedDurationMinutes: { type: Number, min: 1, default: null },
+  proposedNotes: { type: String, default: '', maxlength: 500 },
+  proposedAt: { type: Date, default: null },
+  reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: null },
+  reviewedAt: { type: Date, default: null },
+  reviewReason: { type: String, default: '', maxlength: 300 },
+  confirmedDate: { type: Date, default: null },
+  confirmedStartTime: { type: String, default: null },
+  confirmedEndTime: { type: String, default: null },
+  confirmedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: null },
+  confirmedAt: { type: Date, default: null }
+}, { _id: false });
+
 const serviceRequestSchema = new mongoose.Schema({
   queueKey: String,
   walkInId: { type: mongoose.Schema.Types.ObjectId, ref: 'WalkIn' },
@@ -217,6 +257,8 @@ const serviceRequestSchema = new mongoose.Schema({
     proposedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: null },
     respondedAt: { type: Date, default: null }
   },
+  workSchedule: { type: workScheduleSchema, default: () => ({}) },
+  workScheduleHistory: { type: [workScheduleHistorySchema], default: [] },
   createdAt: {
     type: Date,
     default: Date.now

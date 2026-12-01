@@ -2473,6 +2473,9 @@
 .customer-reservation-detail-meta span { color: #82756c; font-size: 9px; }
 .customer-reservation-detail-meta strong { margin-top: 5px; color: #332b25; font-size: 11px; }
 .customer-booking-not-confirmed { margin: 14px 0 0; padding: 10px 12px; border-left: 3px solid #bd7a15; background: #fff7e8; color: #68460f; font-size: 12px; line-height: 1.5; }
+.customer-work-schedule { margin-top: 16px; padding: 13px 14px; border: 1px solid #e8dfd7; border-radius: 9px; background: #fffaf5; }
+.customer-work-schedule h2 { margin: 0 0 7px; color: #332b25; font-size: 14px; }
+.customer-work-schedule p { margin: 6px 0 0; color: #6b5440; font-size: 12px; line-height: 1.5; }
 .customer-schedule-change { display: grid; gap: 8px; margin-top: 15px; padding: 13px 14px; border-top: 1px solid #e8dfd7; border-bottom: 1px solid #e8dfd7; }
 .customer-schedule-change strong { color: #332b25; font-size: 13px; }
 .customer-schedule-change p { margin: 0; color: #655b54; font-size: 12px; line-height: 1.5; }

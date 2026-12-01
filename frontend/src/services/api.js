@@ -197,6 +197,7 @@ export const api = {
   getServiceMaterialInventory: () => request('/api/service-requests/materials/inventory', { tokenKey: 'mechanicToken' }),
   saveServiceMaterials: (requestId, body) => request(`/api/service-requests/${requestId}/materials`, { method: 'PUT', body: JSON.stringify(body), tokenKey: 'mechanicToken' }),
   respondToServiceScheduleChange: (requestId, accept) => request(`/api/service-requests/${requestId}/schedule/respond`, { method: 'POST', body: JSON.stringify({ accept }), tokenKey: 'customerToken' }),
+  proposeMechanicWorkSchedule: (requestId, schedule) => request(`/api/service-requests/${requestId}/work-schedule/propose`, { method: 'POST', body: JSON.stringify(schedule), tokenKey: 'mechanicToken' }),
   submitServiceRequestPayment: (requestId, payment) => {
     const body = new FormData();
     body.append('reference', payment.reference);

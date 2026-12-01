@@ -20,17 +20,37 @@ function getBookingCode(job = {}) {
 
 function getScheduledLabel(job) {
   if (job.walkInId || job.queueKey) return 'Service queue';
-  const scheduledDate = job.scheduledDate || job.dueDate;
-  const time = [job.startTime || job.dueTime, job.endTime].filter(Boolean).join(' - ');
+  const workSchedule = job.workSchedule || {};
+  const isPendingProposal = workSchedule.status === 'pending-review' && workSchedule.proposedDate;
+  if (isPendingProposal && workSchedule.confirmedDate) {
+    const confirmedDate = new Intl.DateTimeFormat('en-PH', {
+      month: 'short', day: 'numeric', year: 'numeric', timeZone: 'Asia/Manila'
+    }).format(new Date(workSchedule.confirmedDate));
+    const proposedDate = new Intl.DateTimeFormat('en-PH', {
+      month: 'short', day: 'numeric', year: 'numeric', timeZone: 'Asia/Manila'
+    }).format(new Date(workSchedule.proposedDate));
+    return `Confirmed ${confirmedDate} · ${workSchedule.confirmedStartTime}; proposed ${proposedDate} · ${workSchedule.proposedStartTime} pending Admin`;
+  }
+  const scheduledDate = isPendingProposal
+    ? workSchedule.proposedDate
+    : workSchedule.confirmedDate || job.scheduledDate || job.dueDate;
+  const time = isPendingProposal
+    ? workSchedule.proposedStartTime
+    : workSchedule.confirmedStartTime || [job.startTime || job.dueTime, job.endTime].filter(Boolean).join(' - ');
   if (!scheduledDate) return time ? `Schedule to be confirmed · ${time}` : 'Schedule to be confirmed';
 
-  const date = String(scheduledDate).slice(0, 10);
-  const formattedDate = new Date(`${date}T12:00:00`).toLocaleDateString('en-PH', {
+  const formattedDate = new Intl.DateTimeFormat('en-PH', {
     month: 'short',
     day: 'numeric',
-    year: 'numeric'
-  });
-  return time ? `${formattedDate} · ${time}` : formattedDate;
+    year: 'numeric',
+    timeZone: 'Asia/Manila'
+  }).format(new Date(scheduledDate));
+  const status = isPendingProposal
+    ? ' · Proposed, pending Admin confirmation'
+    : workSchedule.status === 'confirmed'
+      ? ' · Confirmed work schedule'
+      : workSchedule.status === 'needs-admin-attention' ? ' · Needs Admin Attention' : '';
+  return `${formattedDate}${time ? ` · ${time}` : ''}${status}`;
 }
 
 function JobPriceLine({ job }) {
@@ -101,6 +121,9 @@ export function JobDialog({ job, onClose, actions, onAction, busy, error = '', l
   const [quotePrice, setQuotePrice] = useState('');
   const [quoteNote, setQuoteNote] = useState('');
   const [declineReason, setDeclineReason] = useState('');
+  const [scheduleDate, setScheduleDate] = useState('');
+  const [scheduleTime, setScheduleTime] = useState('');
+  const [scheduleNotes, setScheduleNotes] = useState('');
   if (!job) return null;
   const labels = { accept: 'Accept job', decline: 'Decline', start: 'Start work', 'waiting-parts': 'Wait for parts', 'quality-check': 'Send to quality check', complete: 'Mark complete' };
   const paymentSummary = getServicePaymentSummary(job);
@@ -134,12 +157,48 @@ export function JobDialog({ job, onClose, actions, onAction, busy, error = '', l
     }
     onAction(job, 'decline-quote', { reason });
   };
+  const submitWorkSchedule = (event) => {
+    event.preventDefault();
+    const date = scheduleDate;
+    if (!date || !scheduleTime || new Date(`${date}T${scheduleTime}:00+08:00`) <= new Date()) {
+      event.currentTarget.reportValidity();
+      return;
+    }
+    onAction(job, 'schedule-propose', {
+      scheduledDate: date,
+      startTime: scheduleTime,
+      notes: scheduleNotes.trim()
+    });
+  };
+  const workSchedule = job.workSchedule || {};
+  const manilaDateInput = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).format(new Date());
+  const formatManilaDate = (value) => value
+    ? new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeZone: 'Asia/Manila' }).format(new Date(value))
+    : '';
+  const canProposeSchedule = ['assigned', 'confirmed', 'accepted'].includes(job.status)
+    && workSchedule.status !== 'pending-review';
   return <div className="mechanic-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
     <section className="mechanic-dialog job-dialog" role="dialog" aria-modal="true" aria-labelledby="job-dialog-title">
       <button className="mechanic-dialog-close" type="button" onClick={onClose} aria-label="Close job details">×</button>
       <span className="mechanic-eyebrow">{getBookingCode(job)}</span><h2 id="job-dialog-title">{formatServiceName(job.serviceType || job.service || 'Service job', job.units, job.unitLabel)}</h2>
       <p>{job.description || 'Review the job details and update its status when work progresses.'}</p>
       <dl className="mechanic-job-details"><div><dt>Customer</dt><dd>{job.customerName || job.customer?.name || 'Customer'}</dd></div><div><dt>Vehicle</dt><dd>{job.vehicle || job.vehicleModel || 'Motorcycle'} · {job.plate || job.plateNumber || '—'}</dd></div><div><dt>Parts</dt><dd>{job.partsSource === 'customer' ? 'Customer brings own parts' : 'From the shop'}</dd></div>{job.pricePerUnit && <div><dt>Quantity</dt><dd>{serviceUnitDetails(job)}</dd></div>}<div><dt>Price breakdown</dt><dd><ServicePriceBreakdown servicePriceTotal={job.servicePriceTotal} mechanicFeeTotal={job.mechanicFeeTotal} estimatedPrice={job.estimatedPrice} /></dd></div><div><dt>Status</dt><dd><StatusBadge status={job.status || 'confirmed'} /></dd></div><div><dt>Priority</dt><dd>{job.priority || 'Normal'}</dd></div></dl>
+      <section className="mechanic-work-schedule" aria-label="Work schedule">
+        <h3>Work schedule</h3>
+        {workSchedule.confirmedDate && <p><strong>{workSchedule.status === 'needs-admin-attention' ? 'Needs Admin Attention — previous schedule:' : 'Confirmed:'}</strong> {formatManilaDate(workSchedule.confirmedDate)} at {workSchedule.confirmedStartTime}</p>}
+        {workSchedule.proposedDate && <p><strong>Proposal:</strong> {formatManilaDate(workSchedule.proposedDate)} at {workSchedule.proposedStartTime} · {workSchedule.status === 'pending-review' ? 'Pending Admin confirmation' : workSchedule.status}</p>}
+        {workSchedule.reviewReason && <p className="mechanic-alert">{workSchedule.reviewReason}</p>}
+        {canProposeSchedule && <form className="mechanic-work-schedule-form" onSubmit={submitWorkSchedule}>
+          <strong>Set work schedule</strong>
+          <label className="mechanic-field">Proposed work date<input type="date" required min={manilaDateInput} value={scheduleDate} onChange={(event) => setScheduleDate(event.target.value)} /></label>
+          <label className="mechanic-field">Proposed start time<input type="time" required value={scheduleTime} onChange={(event) => setScheduleTime(event.target.value)} /></label>
+          <label className="mechanic-field">Scheduling notes (optional)<textarea maxLength={500} value={scheduleNotes} onChange={(event) => setScheduleNotes(event.target.value)} /></label>
+          <button className="button-primary" type="submit" disabled={busy}>{busy ? 'Submitting…' : 'Propose schedule'}</button>
+        </form>}
+        {workSchedule.status === 'pending-review' && <p className="mechanic-alert" role="status">Your proposal is awaiting Admin confirmation. It is not a confirmed customer appointment.</p>}
+      </section>
       <ServiceMaterialsPanel
         key={`${job._id}:${JSON.stringify(job.usedMaterials || [])}`}
         serviceRequest={job}

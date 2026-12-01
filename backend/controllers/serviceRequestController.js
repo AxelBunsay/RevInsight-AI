@@ -359,6 +359,18 @@ const customerServiceRequestPayload = (request) => {
     const { recordedBy, recordedByRole, reversedBy, ...customerMaterial } = material;
     return customerMaterial;
   });
+  if (value.workSchedule) {
+    value.workSchedule = {
+      status: value.workSchedule.status,
+      proposedDate: value.workSchedule.proposedDate,
+      proposedStartTime: value.workSchedule.proposedStartTime,
+      confirmedDate: value.workSchedule.confirmedDate,
+      confirmedStartTime: value.workSchedule.confirmedStartTime,
+      confirmedEndTime: value.workSchedule.confirmedEndTime,
+      confirmedAt: value.workSchedule.confirmedAt
+    };
+  }
+  delete value.workScheduleHistory;
   return value;
 };
 
@@ -739,6 +751,34 @@ const reassignMechanic = async (req, res) => {
       await validateScheduledMechanicAssignment(mechanic, serviceRequest, session);
 
       const before = auditSnapshot(serviceRequest);
+      if (['confirmed', 'needs-admin-attention'].includes(serviceRequest.workSchedule?.status)) {
+        const adminId = req.admin?.id || req.user?.userId || req.user?.id;
+        serviceRequest.workSchedule.mechanicId = mechanicId;
+        serviceRequest.workSchedule.status = 'confirmed';
+        serviceRequest.workSchedule.confirmedDate = serviceRequest.scheduledDate;
+        serviceRequest.workSchedule.confirmedStartTime = serviceRequest.startTime;
+        serviceRequest.workSchedule.confirmedEndTime = serviceRequest.endTime;
+        serviceRequest.workSchedule.confirmedBy = adminId;
+        serviceRequest.workSchedule.confirmedAt = new Date();
+        serviceRequest.workSchedule.reviewReason = '';
+        serviceRequest.workScheduleHistory.push({
+          action: 'mechanic-reassigned',
+          serviceRequestId: serviceRequest._id,
+          serviceReference: serviceRequest.code || `SRV-${String(serviceRequest._id).slice(-6).toUpperCase()}`,
+          mechanicId,
+          actorId: adminId,
+          actorRole: 'admin',
+          adminId,
+          proposedDate: serviceRequest.workSchedule.proposedDate,
+          proposedStartTime: serviceRequest.workSchedule.proposedStartTime,
+          confirmedDate: serviceRequest.workSchedule.confirmedDate,
+          confirmedStartTime: serviceRequest.workSchedule.confirmedStartTime,
+          previousDate: serviceRequest.scheduledDate,
+          previousStartTime: serviceRequest.startTime,
+          timestamp: new Date(),
+          note: reason.trim()
+        });
+      }
       const nextAssignmentVersion = currentVersion + 1;
       const serviceReference = serviceRequest.code || `SRV-${String(serviceRequest._id).slice(-6).toUpperCase()}`;
       const scheduleLabel = serviceRequest.scheduledDate

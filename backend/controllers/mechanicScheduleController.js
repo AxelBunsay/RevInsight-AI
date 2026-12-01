@@ -5,18 +5,19 @@ const ServiceRequest = require('../models/serviceRequest');
 const Notification = require('../models/notification');
 const { formatManilaDate, getManilaDayRange, parseManilaDate } = require('../utils/manilaDate');
 const { activeStatuses, getManilaAssignmentStart } = require('../utils/mechanicScheduling');
+const { auditSnapshot, recordAuditChange } = require('../utils/adminAudit');
 
 const dateOnly = (value) => parseManilaDate(value);
 const actorIdFor = (req) => req.admin?.id || req.user?.userId || req.user?.id;
 
-async function createAdminAlert({ dedupeKey, recordId, message, link = `/admin/service-requests?requestId=${recordId}` }) {
+async function createAdminAlert({ dedupeKey, recordId, message, link = `/admin/service-requests?requestId=${recordId}`, session = null }) {
   try {
     await Notification.updateOne({ dedupeKey }, {
       $setOnInsert: {
         audience: 'admin', type: 'mechanic_schedule_attention', message, link,
         recordId, recordType: 'service', dedupeKey
       }
-    }, { upsert: true });
+    }, { upsert: true, ...(session ? { session } : {}) });
   } catch (error) {
     if (error.code !== 11000) throw error;
   }
@@ -110,26 +111,78 @@ async function listAdminSchedule(req, res) {
 }
 
 async function reviewScheduleEntry(req, res) {
+  let session;
   try {
     const { status, note = '' } = req.body || {};
     if (!['approved', 'rejected'].includes(status) || typeof note !== 'string' || note.length > 300) {
       return res.status(400).json({ message: 'Choose approve or reject and provide a note under 300 characters.' });
     }
-    const entry = await MechanicSchedule.findById(req.params.id);
-    if (!entry) return res.status(404).json({ message: 'Schedule entry not found.' });
-    if (!['pending', 'approved'].includes(entry.status)) {
-      return res.status(409).json({ message: 'This schedule entry has already been resolved.' });
-    }
-    const actorId = actorIdFor(req);
-    entry.status = status;
-    entry.reviewedBy = actorId;
-    entry.reviewedAt = new Date();
-    entry.auditTrail.push({ action: status, actorId, actorRole: 'admin', note: note.trim() });
-    await entry.save();
+    session = await mongoose.startSession();
+    let entry;
+    await session.withTransaction(async () => {
+      entry = await MechanicSchedule.findById(req.params.id).session(session);
+      if (!entry) throw Object.assign(new Error('Schedule entry not found.'), { status: 404 });
+      if (!['pending', 'approved'].includes(entry.status)) {
+        throw Object.assign(new Error('This schedule entry has already been resolved.'), { status: 409 });
+      }
+      const actorId = actorIdFor(req);
+      const changedToApproved = status === 'approved' && entry.status !== 'approved';
+      entry.status = status;
+      entry.reviewedBy = actorId;
+      entry.reviewedAt = new Date();
+      entry.auditTrail.push({ action: status, actorId, actorRole: 'admin', note: note.trim() });
+      await entry.save({ session });
+
+      if (changedToApproved) {
+        const day = getManilaDayRange(entry.endDate);
+        const assignments = await ServiceRequest.find({
+          $or: [{ mechanic: entry.mechanicId }, { mechanicId: entry.mechanicId }],
+          scheduledDate: { $gte: getManilaDayRange(entry.startDate).start, $lt: day.end },
+          status: { $in: activeStatuses },
+          'workSchedule.status': 'confirmed'
+        }).session(session);
+        for (const request of assignments) {
+          const before = auditSnapshot(request);
+          request.workSchedule.status = 'needs-admin-attention';
+          request.workSchedule.reviewedBy = actorId;
+          request.workSchedule.reviewedAt = entry.reviewedAt;
+          request.workSchedule.reviewReason = 'The assigned mechanic has an approved schedule exception.';
+          request.workScheduleHistory.push({
+            action: 'schedule-invalidated',
+            serviceRequestId: request._id,
+            serviceReference: request.code || `SRV-${String(request._id).slice(-6).toUpperCase()}`,
+            mechanicId: entry.mechanicId,
+            actorId,
+            actorRole: 'admin',
+            adminId: actorId,
+            proposedDate: request.workSchedule.proposedDate,
+            proposedStartTime: request.workSchedule.proposedStartTime,
+            confirmedDate: request.workSchedule.confirmedDate,
+            confirmedStartTime: request.workSchedule.confirmedStartTime,
+            previousDate: request.scheduledDate,
+            previousStartTime: request.startTime,
+            timestamp: entry.reviewedAt,
+            note: 'Approved mechanic schedule exception conflicts with the confirmed work schedule.'
+          });
+          await request.save({ session });
+          await recordAuditChange({
+            req,
+            session,
+            recordType: 'service',
+            before,
+            after: request,
+            action: 'work_schedule_invalidated',
+            reason: 'Approved mechanic schedule exception conflicts with the confirmed work schedule.'
+          });
+        }
+      }
+    });
     res.json({ entry });
   } catch (error) {
-    console.error('[reviewScheduleEntry] error', error);
-    res.status(500).json({ message: 'Schedule entry could not be reviewed.' });
+    if (!error.status) console.error('[reviewScheduleEntry] error', error);
+    res.status(error.status || 500).json({ message: error.status ? error.message : 'Schedule entry could not be reviewed.' });
+  } finally {
+    if (session) await session.endSession();
   }
 }
 
@@ -244,7 +297,9 @@ async function respondToScheduleChange(req, res) {
       if (!request) throw Object.assign(new Error('Service request not found.'), { status: 404 });
       if (request.scheduleChange?.status !== 'pending') throw Object.assign(new Error('There is no pending schedule change.'), { status: 409 });
       const accept = req.body?.accept === true;
+      let before;
       if (accept) {
+        before = auditSnapshot(request);
         const mechanicId = request.mechanic || request.mechanicId;
         const mechanic = await Mechanic.findOne({
           _id: mechanicId,
@@ -267,20 +322,83 @@ async function respondToScheduleChange(req, res) {
         replacement.endTime = `${String(Math.floor(endMinutes / 60)).padStart(2, '0')}:${String(endMinutes % 60).padStart(2, '0')}`;
         const { validateScheduledMechanicAssignment } = require('../utils/mechanicScheduling');
         await validateScheduledMechanicAssignment(mechanic, replacement, session);
+        const previousDate = request.scheduledDate;
+        const previousStartTime = request.startTime;
         request.scheduledDate = replacement.scheduledDate;
         request.startTime = replacement.startTime;
         request.endTime = replacement.endTime;
         request.assignmentVersion = Number(request.assignmentVersion || 0) + 1;
         request.attendance = { confirmationStatus: 'unconfirmed' };
         request.scheduleChange.status = 'accepted';
+        const adminId = request.scheduleChange.proposedBy;
+        request.workSchedule = {
+          ...(request.workSchedule?.toObject?.() || request.workSchedule || {}),
+          status: 'confirmed',
+          mechanicId,
+          confirmedDate: replacement.scheduledDate,
+          confirmedStartTime: replacement.startTime,
+          confirmedEndTime: replacement.endTime,
+          confirmedBy: adminId || null,
+          confirmedAt: new Date()
+        };
+        request.workScheduleHistory.push({
+          action: 'customer-accepted-reschedule',
+          serviceRequestId: request._id,
+          serviceReference: request.code || `SRV-${String(request._id).slice(-6).toUpperCase()}`,
+          mechanicId,
+          actorId: adminId || mechanicId,
+          actorRole: adminId ? 'admin' : 'mechanic',
+          adminId: adminId || null,
+          confirmedDate: replacement.scheduledDate,
+          confirmedStartTime: replacement.startTime,
+          previousDate,
+          previousStartTime,
+          timestamp: new Date(),
+          note: 'Customer accepted the Admin-proposed schedule change.'
+        });
+        const reference = request.code || `SRV-${String(request._id).slice(-6).toUpperCase()}`;
+        const dateLabel = `${formatManilaDate(replacement.scheduledDate)} at ${replacement.startTime}`;
+        await Notification.create([
+          {
+            audience: 'customer',
+            customerId: request.customerId || request.user,
+            type: 'service_work_schedule_confirmed',
+            message: `Schedule change confirmed for ${reference}: ${dateLabel}.`,
+            link: `/customer/reservations/${request._id}`,
+            recordId: request._id,
+            recordType: 'service',
+            dedupeKey: `service-reschedule-accepted:${request._id}:${request.scheduleChange.proposedAt?.getTime?.() || Date.now()}:customer`
+          },
+          {
+            audience: 'mechanic',
+            mechanicId,
+            type: 'service_work_schedule_confirmed',
+            message: `The customer accepted the revised work schedule for ${reference}: ${dateLabel}.`,
+            link: `/mechanic/jobs?requestId=${request._id}`,
+            recordId: request._id,
+            recordType: 'service',
+            dedupeKey: `service-reschedule-accepted:${request._id}:${request.scheduleChange.proposedAt?.getTime?.() || Date.now()}:mechanic`
+          }
+        ], { session, ordered: true });
       } else {
         request.scheduleChange.status = 'declined';
       }
       request.scheduleChange.respondedAt = new Date();
       await request.save({ session });
+      if (accept) {
+        await recordAuditChange({
+          req,
+          session,
+          recordType: 'service',
+          before,
+          after: request,
+          action: 'customer_accepted_reschedule'
+        });
+      }
     });
     res.json({ serviceRequest: request });
   } catch (error) {
+    if (!error.status) console.error('[respondToScheduleChange] error', error);
     res.status(error.status || 500).json({ message: error.status ? error.message : 'Schedule response could not be saved.' });
   } finally {
     await session.endSession();

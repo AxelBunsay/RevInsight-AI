@@ -208,15 +208,19 @@ describe('role-specific API authorization', () => {
     await api.clearMechanicNotifications();
     await api.getMechanicQuoteRequests();
     await api.submitMechanicQuote('request-id', { price: 250, note: 'Parts and labor estimate.' });
+    await api.proposeMechanicWorkSchedule('request-id', { scheduledDate: '2027-01-15', startTime: '12:00', notes: '' });
 
     expect(fetch.mock.calls.map(([url]) => url.replace(/^.*?(?=\/api\/)/, ''))).toEqual([
       '/api/mechanics/notifications',
       '/api/mechanics/notifications/notification-id/read',
       '/api/mechanics/notifications',
       '/api/service-requests/mechanic/quotes',
-      '/api/service-requests/request-id/quote'
+      '/api/service-requests/request-id/quote',
+      '/api/service-requests/request-id/work-schedule/propose'
     ]);
     expect(fetch.mock.calls.every(([, options]) => options.headers.get('Authorization') === 'Bearer mechanic-token')).toBe(true);
     expect(JSON.parse(fetch.mock.calls[4][1].body)).toEqual({ price: 250, note: 'Parts and labor estimate.' });
+    expect(fetch.mock.calls[5][1].headers.get('Authorization')).toBe('Bearer mechanic-token');
+    expect(JSON.parse(fetch.mock.calls[5][1].body)).toEqual({ scheduledDate: '2027-01-15', startTime: '12:00', notes: '' });
   });
 });

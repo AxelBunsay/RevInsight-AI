@@ -7,7 +7,8 @@ const apiMocks = vi.hoisted(() => ({
   markMechanicNotificationRead: vi.fn(),
   clearMechanicNotifications: vi.fn(),
   submitMechanicQuote: vi.fn(),
-  declineMechanicQuoteRequest: vi.fn()
+  declineMechanicQuoteRequest: vi.fn(),
+  proposeMechanicWorkSchedule: vi.fn()
 }));
 
 vi.mock('../services/api', () => ({ api: apiMocks }));
@@ -104,6 +105,13 @@ describe('mechanic portal service', () => {
     const quote = { price: 250.5, note: 'Parts and labor estimate.' };
     await performJobAction(job, 'quote', quote);
     expect(apiMocks.submitMechanicQuote).toHaveBeenCalledWith('request-id', quote);
+  });
+
+  it('submits a mechanic work schedule proposal through the authenticated API', async () => {
+    const job = { _id: 'request-id' };
+    const proposal = { scheduledDate: '2027-01-15', startTime: '12:00', notes: 'Parts ready' };
+    await performJobAction(job, 'schedule-propose', proposal);
+    expect(apiMocks.proposeMechanicWorkSchedule).toHaveBeenCalledWith('request-id', proposal);
   });
 
   it('does not offer Accept on unpaid jobs', () => {

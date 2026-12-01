@@ -6,10 +6,12 @@ const require = createRequire(import.meta.url);
 const {
   app,
   BusinessRecord,
+  InventoryMovement,
   Mechanic,
   MechanicSchedule,
   Notification,
   NotificationOutbox,
+  Product,
   ServiceRequest,
   User,
   startReplicaSet,
@@ -55,6 +57,10 @@ async function createMechanic(username) {
 
 async function createAssignedRequest(mechanic, options = {}) {
   const date = options.date || dateOffset(4);
+  const startTime = options.startTime || '10:00';
+  const [hours, minutes] = startTime.split(':').map(Number);
+  const endMinutes = hours * 60 + minutes + 60;
+  const endTime = options.endTime || `${String(Math.floor(endMinutes / 60)).padStart(2, '0')}:${String(endMinutes % 60).padStart(2, '0')}`;
   return ServiceRequest.create({
     user: fixtures.customer._id,
     customerId: fixtures.customer._id,
@@ -67,8 +73,8 @@ async function createAssignedRequest(mechanic, options = {}) {
     paymentStatus: 'Confirmed',
     estimatedPrice: 1250,
     scheduledDate: parseManilaDate(date),
-    startTime: options.startTime || '10:00',
-    endTime: options.endTime || '11:00',
+    startTime,
+    endTime,
     durationMinutes: 60
   });
 }
@@ -88,6 +94,304 @@ describe('mechanic schedule, attendance, and reassignment', () => {
     adminToken = signAdmin(fixtures.admin);
     process.env.MECHANIC_CONFIRMATION_LEAD_HOURS = '24';
     process.env.MECHANIC_CHECKIN_GRACE_MINUTES = '15';
+  });
+
+  it('lets the assigned mechanic propose an idempotent work schedule and alerts Admin without changing financial records', async () => {
+    const request = await createAssignedRequest(fixtures.mechanic);
+    request.quoteStatus = 'accepted';
+    request.quotedPrice = 1180;
+    request.amountPaid = 375;
+    request.downPaymentAmount = 375;
+    request.balanceDue = 805;
+    await request.save();
+    const productBefore = await Product.findById(fixtures.product._id).lean();
+    const inventoryMovementCount = await InventoryMovement.countDocuments();
+    const proposedDate = dateOffset(6);
+    const body = { scheduledDate: proposedDate, startTime: '12:00', notes: 'Parts ready' };
+    const propose = () => api.post(`/api/service-requests/${request._id}/work-schedule/propose`)
+      .set('Authorization', `Bearer ${mechanicToken}`).send(body);
+
+    await propose().expect(200);
+    const repeated = await propose().expect(200);
+    expect(repeated.body.duplicateProposal).toBe(true);
+    const updated = await ServiceRequest.findById(request._id);
+    expect(updated.workSchedule).toMatchObject({
+      status: 'pending-review',
+      proposedStartTime: '12:00',
+      proposedNotes: 'Parts ready'
+    });
+    expect(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(updated.workSchedule.proposedDate)).toBe(proposedDate);
+    expect(updated.scheduledDate.getTime()).toBe(request.scheduledDate.getTime());
+    expect(updated.paymentStatus).toBe(request.paymentStatus);
+    expect(updated.estimatedPrice).toBe(request.estimatedPrice);
+    expect(updated.quotedPrice).toBe(1180);
+    expect(updated.amountPaid).toBe(375);
+    expect(updated.balanceDue).toBe(805);
+    expect(updated.status).toBe(request.status);
+    expect(await BusinessRecord.countDocuments({ recordType: 'service', sourceId: request._id })).toBe(0);
+    expect(await InventoryMovement.countDocuments()).toBe(inventoryMovementCount);
+    expect(await Product.findById(fixtures.product._id).lean()).toMatchObject({
+      quantity: productBefore.quantity,
+      reservedQty: productBefore.reservedQty
+    });
+    expect(await Notification.countDocuments({ audience: 'admin', recordId: request._id, type: 'service_work_schedule_review' })).toBe(1);
+    const adminNotice = await Notification.findOne({ audience: 'admin', recordId: request._id });
+    expect(adminNotice.link).toBe(`/admin/service-requests?requestId=${request._id}`);
+    expect(adminNotice.message).toContain(`${proposedDate} at 12:00`);
+    expect(updated.workScheduleHistory).toHaveLength(1);
+    expect(updated.workScheduleHistory[0].serviceReference).toBe(request.code || `SRV-${String(request._id).slice(-6).toUpperCase()}`);
+    const proposalAudit = await AdminAudit.findOne({ recordType: 'service', recordId: request._id, action: 'work_schedule_proposed' });
+    expect(proposalAudit).toMatchObject({ actorRole: 'mechanic', changes: { workSchedule: { from: expect.any(String), to: expect.any(String) } } });
+    const adminBell = await api.get('/api/admin/notifications').set('Authorization', `Bearer ${adminToken}`).expect(200);
+    expect(adminBell.body.notifications.some((item) => item._id === String(adminNotice._id))).toBe(true);
+  });
+
+  it('does not let a different mechanic propose a schedule for the assigned service', async () => {
+    const request = await createAssignedRequest(fixtures.mechanic);
+    const otherMechanic = await createMechanic('notassigned');
+    await api.post(`/api/service-requests/${request._id}/work-schedule/propose`)
+      .set('Authorization', `Bearer ${signMechanic(otherMechanic)}`)
+      .send({ scheduledDate: dateOffset(5), startTime: '12:00' })
+      .expect(403);
+    expect((await ServiceRequest.findById(request._id)).workSchedule.status).toBe('not-proposed');
+    expect(await Notification.countDocuments({ recordId: request._id })).toBe(0);
+  });
+
+  it('rejects past, outside-hours, pending-leave, and overlapping work schedule proposals', async () => {
+    const request = await createAssignedRequest(fixtures.mechanic);
+    const propose = (scheduledDate, startTime) => api.post(`/api/service-requests/${request._id}/work-schedule/propose`)
+      .set('Authorization', `Bearer ${mechanicToken}`).send({ scheduledDate, startTime });
+    await propose(dateOffset(-1), '12:00').expect(409);
+    await propose(dateOffset(6), '17:30').expect(409);
+
+    const leave = await api.post('/api/mechanics/schedule')
+      .set('Authorization', `Bearer ${mechanicToken}`)
+      .send({ startDate: dateOffset(6), endDate: dateOffset(6), type: 'day-off' })
+      .expect(201);
+    expect(leave.body.entry.status).toBe('pending');
+    await propose(dateOffset(6), '12:00').expect(409);
+
+    const overlapping = await createAssignedRequest(fixtures.mechanic, { date: dateOffset(7), startTime: '12:00' });
+    const conflict = await api.post(`/api/service-requests/${request._id}/work-schedule/propose`)
+      .set('Authorization', `Bearer ${mechanicToken}`)
+      .send({ scheduledDate: dateOffset(7), startTime: '12:30' })
+      .expect(409);
+    expect(conflict.body.message).toContain('conflicting assignment');
+    expect((await ServiceRequest.findById(request._id)).workSchedule.status).toBe('not-proposed');
+    expect(overlapping).toBeTruthy();
+  });
+
+  it('allows Admin to confirm a valid proposal and notifies the customer and assigned mechanic once', async () => {
+    const request = await createAssignedRequest(fixtures.mechanic);
+    const proposedDate = dateOffset(6);
+    await api.post(`/api/service-requests/${request._id}/work-schedule/propose`)
+      .set('Authorization', `Bearer ${mechanicToken}`)
+      .send({ scheduledDate: proposedDate, startTime: '12:00' })
+      .expect(200);
+    const response = await api.post(`/api/service-requests/${request._id}/work-schedule/review`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ action: 'confirm' })
+      .expect(200);
+
+    expect(response.body.serviceRequest.workSchedule).toMatchObject({
+      status: 'confirmed',
+      confirmedStartTime: '12:00',
+      confirmedBy: String(fixtures.admin._id)
+    });
+    const confirmed = await ServiceRequest.findById(request._id);
+    expect(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(confirmed.scheduledDate)).toBe(proposedDate);
+    expect(confirmed.startTime).toBe('12:00');
+    expect(confirmed.attendance.confirmationStatus).toBe('unconfirmed');
+    expect(confirmed.paymentStatus).toBe(request.paymentStatus);
+    expect(confirmed.estimatedPrice).toBe(request.estimatedPrice);
+    expect(confirmed.quotedPrice).toBe(request.quotedPrice);
+    expect(confirmed.amountPaid).toBe(request.amountPaid);
+    expect(confirmed.balanceDue).toBe(request.balanceDue);
+    expect(confirmed.status).toBe(request.status);
+    expect(confirmed.workScheduleHistory.at(-1)).toMatchObject({
+      action: 'confirmed',
+      actorId: fixtures.admin._id,
+      actorRole: 'admin',
+      adminId: fixtures.admin._id,
+      mechanicId: fixtures.mechanic._id,
+      previousStartTime: '10:00'
+    });
+    expect(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(confirmed.workScheduleHistory.at(-1).previousDate)).toBe(dateOffset(4));
+    const confirmationAudit = await AdminAudit.findOne({ recordType: 'service', recordId: request._id, action: 'work_schedule_confirmed' });
+    expect(confirmationAudit).toMatchObject({ actorRole: 'admin', changes: { workSchedule: { from: expect.any(String), to: expect.any(String) } } });
+    expect(await BusinessRecord.countDocuments({ recordType: 'service', sourceId: request._id })).toBe(0);
+    const customerNotice = await Notification.findOne({ audience: 'customer', recordId: request._id });
+    const mechanicNotice = await Notification.findOne({ audience: 'mechanic', recordId: request._id });
+    expect(customerNotice).toMatchObject({ link: `/customer/reservations/${request._id}`, type: 'service_work_schedule_confirmed' });
+    expect(customerNotice.message).toContain(`${proposedDate} at 12:00`);
+    expect(customerNotice.message).toContain(`${fixtures.mechanic.firstName} ${fixtures.mechanic.lastName}`);
+    expect(mechanicNotice).toMatchObject({ link: `/mechanic/jobs?requestId=${request._id}`, type: 'service_work_schedule_confirmed' });
+    expect(await Notification.countDocuments({ recordId: request._id, type: 'service_work_schedule_confirmed' })).toBe(2);
+    const customerBell = await api.get('/api/notifications').set('Authorization', `Bearer ${customerToken}`).expect(200);
+    const mechanicBell = await api.get('/api/mechanics/notifications').set('Authorization', `Bearer ${mechanicToken}`).expect(200);
+    expect(customerBell.body.notifications.some((item) => item.recordId === String(request._id)
+      && item.type === 'service_work_schedule_confirmed'
+      && item.link === `/customer/reservations/${request._id}`)).toBe(true);
+    expect(mechanicBell.body.notifications.some((item) => item.recordId === String(request._id)
+      && item.type === 'service_work_schedule_confirmed'
+      && item.link === `/mechanic/jobs?requestId=${request._id}`)).toBe(true);
+    const customerRequests = await api.get('/api/service-requests/my')
+      .set('Authorization', `Bearer ${customerToken}`).expect(200);
+    const customerWorkSchedule = customerRequests.body.requests.find((item) => String(item._id) === String(request._id)).workSchedule;
+    expect(customerWorkSchedule.confirmedStartTime).toBe('12:00');
+    expect(customerWorkSchedule.proposedNotes).toBeUndefined();
+    expect(customerWorkSchedule.confirmedBy).toBeUndefined();
+    await api.post(`/api/service-requests/${request._id}/work-schedule/review`)
+      .set('Authorization', `Bearer ${adminToken}`).send({ action: 'confirm' }).expect(409);
+    expect(await Notification.countDocuments({ recordId: request._id, type: 'service_work_schedule_confirmed' })).toBe(2);
+  });
+
+  it('preserves a confirmed work schedule and its history when Admin reassigns the mechanic', async () => {
+    const request = await createAssignedRequest(fixtures.mechanic);
+    const scheduledDate = dateOffset(6);
+    await api.post(`/api/service-requests/${request._id}/work-schedule/propose`)
+      .set('Authorization', `Bearer ${mechanicToken}`)
+      .send({ scheduledDate, startTime: '12:00' }).expect(200);
+    await api.post(`/api/service-requests/${request._id}/work-schedule/review`)
+      .set('Authorization', `Bearer ${adminToken}`).send({ action: 'confirm' }).expect(200);
+    const replacement = await createMechanic('scheduledreplacement');
+    await api.put('/api/service-requests/reassign')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        requestId: request._id,
+        mechanicId: replacement._id,
+        assignmentVersion: 0,
+        reason: 'Admin resolved mechanic availability'
+      }).expect(200);
+
+    const reassigned = await ServiceRequest.findById(request._id);
+    expect(reassigned.workSchedule.status).toBe('confirmed');
+    expect(String(reassigned.workSchedule.mechanicId)).toBe(String(replacement._id));
+    expect(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(reassigned.workSchedule.confirmedDate)).toBe(scheduledDate);
+    expect(reassigned.workScheduleHistory.at(-1)).toMatchObject({
+      action: 'mechanic-reassigned',
+      actorId: fixtures.admin._id,
+      mechanicId: replacement._id
+    });
+  });
+
+  it.each([
+    ['reject', 'Rejected: slot unavailable', 'service_work_schedule_rejected'],
+    ['request-changes', 'Please select a later time', 'service_work_schedule_changes_requested']
+  ])('notifies the mechanic when Admin chooses %s', async (action, reason, notificationType) => {
+    const request = await createAssignedRequest(fixtures.mechanic);
+    await api.post(`/api/service-requests/${request._id}/work-schedule/propose`)
+      .set('Authorization', `Bearer ${mechanicToken}`)
+      .send({ scheduledDate: dateOffset(6), startTime: '12:00' })
+      .expect(200);
+    await api.post(`/api/service-requests/${request._id}/work-schedule/review`)
+      .set('Authorization', `Bearer ${adminToken}`).send({ action, reason }).expect(200);
+
+    const updated = await ServiceRequest.findById(request._id);
+    expect(updated.workSchedule.status).toBe(action === 'reject' ? 'rejected' : 'changes-requested');
+    expect(updated.workSchedule.reviewReason).toBe(reason);
+    const notification = await Notification.findOne({ audience: 'mechanic', recordId: request._id, type: notificationType });
+    expect(notification.message).toContain(reason);
+    expect(notification.message).toContain('submit another proposal');
+    expect(await Notification.countDocuments({ audience: 'customer', recordId: request._id })).toBe(0);
+    if (action === 'request-changes') {
+      await api.post(`/api/service-requests/${request._id}/work-schedule/propose`)
+        .set('Authorization', `Bearer ${mechanicToken}`)
+        .send({ scheduledDate: dateOffset(7), startTime: '13:00' }).expect(200);
+      const reproposed = await ServiceRequest.findById(request._id);
+      expect(reproposed.workSchedule.status).toBe('pending-review');
+      expect(reproposed.workScheduleHistory.map((entry) => entry.action)).toEqual(['proposed', 'changes-requested', 'proposed']);
+    }
+  });
+
+  it('revalidates approved leave and conflicting assignments when Admin confirms a proposed schedule', async () => {
+    const request = await createAssignedRequest(fixtures.mechanic);
+    const proposedDate = dateOffset(6);
+    await api.post(`/api/service-requests/${request._id}/work-schedule/propose`)
+      .set('Authorization', `Bearer ${mechanicToken}`)
+      .send({ scheduledDate: proposedDate, startTime: '12:00' })
+      .expect(200);
+    const leave = await api.post('/api/mechanics/schedule')
+      .set('Authorization', `Bearer ${mechanicToken}`)
+      .send({ startDate: proposedDate, endDate: proposedDate, type: 'leave', reason: 'Private leave' })
+      .expect(201);
+    await api.post(`/api/mechanics/schedule/${leave.body.entry._id}/review`)
+      .set('Authorization', `Bearer ${adminToken}`).send({ status: 'approved' }).expect(200);
+    const leaveConflict = await api.post(`/api/service-requests/${request._id}/work-schedule/review`)
+      .set('Authorization', `Bearer ${adminToken}`).send({ action: 'confirm' }).expect(409);
+    expect(leaveConflict.body.message).toContain('schedule exception');
+    expect((await ServiceRequest.findById(request._id)).workSchedule.status).toBe('pending-review');
+
+    const nextRequest = await createAssignedRequest(fixtures.mechanic);
+    const nextDate = dateOffset(7);
+    await api.post(`/api/service-requests/${nextRequest._id}/work-schedule/propose`)
+      .set('Authorization', `Bearer ${mechanicToken}`)
+      .send({ scheduledDate: nextDate, startTime: '12:00' })
+      .expect(200);
+    await createAssignedRequest(fixtures.mechanic, { date: nextDate, startTime: '12:30' });
+    const conflict = await api.post(`/api/service-requests/${nextRequest._id}/work-schedule/review`)
+      .set('Authorization', `Bearer ${adminToken}`).send({ action: 'confirm' }).expect(409);
+    expect(conflict.body.message).toContain('conflicting assignment');
+    expect((await ServiceRequest.findById(nextRequest._id)).workSchedule.status).toBe('pending-review');
+  });
+
+  it('flags a confirmed schedule for Admin attention when leave is approved and retains its audit history', async () => {
+    const request = await createAssignedRequest(fixtures.mechanic);
+    const scheduledDate = dateOffset(6);
+    await api.post(`/api/service-requests/${request._id}/work-schedule/propose`)
+      .set('Authorization', `Bearer ${mechanicToken}`)
+      .send({ scheduledDate, startTime: '12:00' }).expect(200);
+    await api.post(`/api/service-requests/${request._id}/work-schedule/review`)
+      .set('Authorization', `Bearer ${adminToken}`).send({ action: 'confirm' }).expect(200);
+
+    const leave = await api.post('/api/mechanics/schedule')
+      .set('Authorization', `Bearer ${mechanicToken}`)
+      .send({ startDate: scheduledDate, endDate: scheduledDate, type: 'leave', reason: 'Private leave reason' })
+      .expect(201);
+    await api.post(`/api/mechanics/schedule/${leave.body.entry._id}/review`)
+      .set('Authorization', `Bearer ${adminToken}`).send({ status: 'approved' }).expect(200);
+
+    const updated = await ServiceRequest.findById(request._id);
+    expect(updated.workSchedule.status).toBe('needs-admin-attention');
+    expect(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(updated.workSchedule.confirmedDate)).toBe(scheduledDate);
+    expect(updated.workScheduleHistory.at(-1)).toMatchObject({
+      action: 'schedule-invalidated',
+      actorId: fixtures.admin._id,
+      actorRole: 'admin'
+    });
+    const customerRequests = await api.get('/api/service-requests/my')
+      .set('Authorization', `Bearer ${customerToken}`).expect(200);
+    const customerSchedule = customerRequests.body.requests.find((item) => String(item._id) === String(request._id)).workSchedule;
+    expect(customerSchedule.status).toBe('needs-admin-attention');
+    expect(customerSchedule.proposedNotes).toBeUndefined();
+    expect(JSON.stringify(customerSchedule)).not.toContain('Private leave reason');
+  });
+
+  it('allows only one concurrent overlapping schedule confirmation for the same mechanic', async () => {
+    fixtures.settings.slotCapacity = 2;
+    await fixtures.settings.save();
+    const first = await createAssignedRequest(fixtures.mechanic);
+    const second = await createAssignedRequest(fixtures.mechanic);
+    const scheduledDate = dateOffset(8);
+    for (const request of [first, second]) {
+      await api.post(`/api/service-requests/${request._id}/work-schedule/propose`)
+        .set('Authorization', `Bearer ${mechanicToken}`)
+        .send({ scheduledDate, startTime: '12:00' }).expect(200);
+    }
+    const confirm = (request) => api.post(`/api/service-requests/${request._id}/work-schedule/review`)
+      .set('Authorization', `Bearer ${adminToken}`).send({ action: 'confirm' });
+    const results = await Promise.all([confirm(first), confirm(second)]);
+    expect(results.map((result) => result.status).sort()).toEqual([200, 409]);
+    expect(await ServiceRequest.countDocuments({
+      mechanic: fixtures.mechanic._id,
+      scheduledDate: parseManilaDate(scheduledDate),
+      startTime: '12:00',
+      status: { $in: ['assigned', 'confirmed', 'accepted'] },
+      'workSchedule.status': 'confirmed'
+    })).toBe(1);
+    expect(await Notification.countDocuments({
+      audience: 'customer', type: 'service_work_schedule_confirmed'
+    })).toBe(1);
   });
 
   it('alerts Admin when leave overlaps an assigned scheduled service', async () => {
@@ -483,5 +787,13 @@ describe('mechanic schedule, attendance, and reassignment', () => {
     const accepted = await ServiceRequest.findById(request._id);
     expect(accepted.scheduleChange.status).toBe('accepted');
     expect(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(accepted.scheduledDate)).toBe(proposedDate);
+    expect(accepted.workSchedule.status).toBe('confirmed');
+    expect(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(accepted.workSchedule.confirmedDate)).toBe(proposedDate);
+    expect(accepted.workScheduleHistory.at(-1).action).toBe('customer-accepted-reschedule');
+    expect(await Notification.countDocuments({
+      recordId: request._id,
+      type: 'service_work_schedule_confirmed',
+      audience: { $in: ['customer', 'mechanic'] }
+    })).toBe(2);
   });
 });

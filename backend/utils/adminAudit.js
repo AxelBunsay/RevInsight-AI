@@ -1,10 +1,27 @@
 const { getManilaDateParts } = require('./revenue');
 const { randomUUID } = require('crypto');
 const AdminAudit = require('../models/adminAudit');
-const fields = ['status', 'paymentStatus', 'mechanic', 'mechanicId', 'scheduledDate', 'assignmentVersion', 'amountPaid', 'balanceDue', 'totalPrice', 'refundDecision', 'completedAt', 'reviewVersion', 'confirmedZeroSales', 'createdAt', 'materialVersion', 'usedMaterials'];
+const fields = ['status', 'paymentStatus', 'mechanic', 'mechanicId', 'scheduledDate', 'assignmentVersion', 'amountPaid', 'balanceDue', 'totalPrice', 'refundDecision', 'completedAt', 'reviewVersion', 'confirmedZeroSales', 'createdAt', 'materialVersion', 'usedMaterials', 'workSchedule'];
 function auditSnapshot(record) {
   return Object.fromEntries(fields.map(key => {
     const value = record?.[key];
+    if (key === 'workSchedule' && value) {
+      const schedule = value.toObject ? value.toObject() : value;
+      return [key, JSON.stringify({
+        status: schedule.status,
+        mechanicId: schedule.mechanicId,
+        proposedDate: schedule.proposedDate,
+        proposedStartTime: schedule.proposedStartTime,
+        proposedDurationMinutes: schedule.proposedDurationMinutes,
+        confirmedDate: schedule.confirmedDate,
+        confirmedStartTime: schedule.confirmedStartTime,
+        confirmedEndTime: schedule.confirmedEndTime,
+        confirmedBy: schedule.confirmedBy,
+        confirmedAt: schedule.confirmedAt,
+        reviewedBy: schedule.reviewedBy,
+        reviewedAt: schedule.reviewedAt
+      })];
+    }
     return [key, value == null ? null : value instanceof Date ? value.toISOString()
       : Array.isArray(value) ? JSON.stringify(value.map(item => item?.toObject ? item.toObject() : item))
         : typeof value === 'object' ? String(value._id || value) : value];

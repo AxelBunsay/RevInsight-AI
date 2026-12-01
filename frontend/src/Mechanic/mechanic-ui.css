@@ -10,6 +10,12 @@
 @media(max-width:900px){.mechanic-main{padding-right:17px;padding-left:17px}.mechanic-queue-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.mechanic-job-filters{grid-template-columns:1.4fr 1fr}}
 @media(max-width:620px){.mechanic-shell{display:block;padding-bottom:68px}.mechanic-sidebar{inset:auto 0 0;width:100%;height:64px;flex-direction:row;justify-content:space-between;padding:5px 8px}.mechanic-brand{display:none}.mechanic-navigation{display:flex;flex:1;justify-content:space-around;gap:4px;margin:0}.mechanic-nav-link{width:min(25%,84px);min-height:52px}.mechanic-logout{width:min(25%,70px);min-height:52px;margin:0}.mechanic-workspace{width:100%;min-height:calc(100vh - 64px);margin:0}.mechanic-header{min-height:70px;gap:10px;padding:10px 13px}.mechanic-heading h1{font-size:20px}.mechanic-eyebrow{font-size:9px}.mechanic-header-tools{gap:6px}.mechanic-header-tools>time{display:none}.mechanic-icon-button,.mechanic-user-link{width:36px;height:36px}.mechanic-main{gap:11px;padding:12px 10px 22px}.mechanic-dashboard-grid{grid-template-columns:1fr;gap:11px}.mechanic-queue-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:0 11px}.mechanic-panel-heading{padding:13px 12px 9px}.mechanic-workload-stats{gap:7px;padding:0 11px 11px}.mechanic-workload-stats>div{min-height:68px}.mechanic-job-filters{grid-template-columns:1fr 1fr;gap:9px;padding:12px 10px}.mechanic-job-filters .search-field{grid-column:1/-1}.mechanic-job-table{min-width:710px}.mechanic-profile-form{padding:12px}.mechanic-profile-grid{grid-template-columns:1fr}.mechanic-field.full-width{grid-column:auto}.mechanic-notification-popover{right:-50px}}
 
+.mechanic-work-schedule{display:grid;gap:8px;margin:15px 0;padding:12px;border:1px solid var(--line);border-radius:8px;background:#fafaff}
+.mechanic-work-schedule h3{margin:0;color:var(--ink);font-size:13px}
+.mechanic-work-schedule-form{display:grid;gap:9px;margin-top:3px}
+.mechanic-work-schedule-form>strong{font-size:12px}
+.mechanic-work-schedule-form .mechanic-field textarea{min-height:58px}
+
 html,body{width:100%;max-width:100%}
 .mechanic-shell{width:100%;max-width:100%;overflow-x:clip}
 .mechanic-workspace{min-width:0}

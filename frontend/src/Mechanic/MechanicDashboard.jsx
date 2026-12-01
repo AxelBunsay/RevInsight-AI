@@ -122,8 +122,10 @@ export default function MechanicDashboard() {
   const completed = jobs.filter((job) => job.status === 'completed').length;
   const overdue = jobs.filter((job) => job.overdue && job.status !== 'completed').length;
   const activeJobs = jobs.filter((job) => !['completed', 'declined'].includes(job.status)).slice(0, 6);
-  const upcomingJobs = jobs.filter((job) => job.scheduledDate && ['assigned', 'confirmed', 'accepted'].includes(job.status))
-    .sort((left, right) => new Date(left.scheduledDate) - new Date(right.scheduledDate));
+  const upcomingJobs = jobs.filter((job) => (job.scheduledDate || job.workSchedule?.proposedDate || job.workSchedule?.confirmedDate)
+      && ['assigned', 'confirmed', 'accepted'].includes(job.status))
+    .sort((left, right) => new Date(left.workSchedule?.proposedDate || left.workSchedule?.confirmedDate || left.scheduledDate)
+      - new Date(right.workSchedule?.proposedDate || right.workSchedule?.confirmedDate || right.scheduledDate));
   const manilaDate = (value) => value ? new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeZone: 'Asia/Manila' }).format(new Date(value)) : '';
   const todayManila = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 
@@ -148,10 +150,22 @@ export default function MechanicDashboard() {
         {scheduleEntries.map((entry) => <div className="mechanic-schedule-row" key={entry._id}><div><strong>{entry.type.replaceAll('-', ' ')}</strong><span>{manilaDate(entry.startDate)}{manilaDate(entry.endDate) !== manilaDate(entry.startDate) ? ` - ${manilaDate(entry.endDate)}` : ''}{entry.returnToWorkDate ? ` · Return ${manilaDate(entry.returnToWorkDate)}` : ''}</span>{entry.reason && <small>{entry.reason}</small>}</div><span className={`mechanic-attendance-status is-${entry.status}`}>{entry.status}</span></div>)}
         {upcomingJobs.map((job) => {
           const attendance = job.attendance || {};
+          const workSchedule = job.workSchedule || {};
           const status = attendance.confirmationStatus || 'unconfirmed';
-          const isToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(job.scheduledDate)) === todayManila;
+          const scheduleDate = workSchedule.status === 'pending-review'
+            ? workSchedule.proposedDate
+            : workSchedule.confirmedDate || job.scheduledDate;
+          const scheduleTime = workSchedule.status === 'pending-review'
+            ? workSchedule.proposedStartTime
+            : workSchedule.confirmedStartTime || job.startTime;
+          const isToday = !['pending-review', 'needs-admin-attention'].includes(workSchedule.status) && scheduleDate
+            && new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(scheduleDate)) === todayManila;
           const label = attendance.checkInAlertedAt && !attendance.checkedInAt ? 'Needs Admin Attention' : status === 'confirmed' ? 'Confirmed' : 'Unconfirmed';
-          return <div className="mechanic-schedule-row" key={job._id}><div><strong>{job.serviceType}</strong><span>{manilaDate(job.scheduledDate)} · {job.startTime || 'Time to be confirmed'}</span><small>{label}{attendance.checkedInAt ? ` · Checked in ${new Date(attendance.checkedInAt).toLocaleTimeString('en-PH', { timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit' })}` : ''}</small></div><div className="mechanic-attendance-actions">{!attendance.confirmedAt && <button className="button-secondary" type="button" disabled={busy} onClick={() => updateAttendance(job, 'confirm')}>Confirm assignment</button>}{isToday && !attendance.checkedInAt && <button className="button-secondary" type="button" disabled={busy} onClick={() => updateAttendance(job, 'check-in')}>Check in</button>}{status !== 'reported-unavailable' && !attendance.checkedInAt && <button className="button-secondary danger" type="button" disabled={busy} onClick={() => updateAttendance(job, 'unavailable')}>Report unavailable</button>}</div></div>;
+          const scheduleStatus = workSchedule.status === 'pending-review'
+            ? 'Proposed · Pending Admin confirmation'
+            : workSchedule.status === 'needs-admin-attention' ? 'Needs Admin Attention'
+              : workSchedule.status === 'confirmed' ? 'Work schedule confirmed' : label;
+          return <div className="mechanic-schedule-row" key={job._id}><div><strong>{job.serviceType}</strong><span>{manilaDate(scheduleDate)} · {scheduleTime || 'Time to be confirmed'}</span><small>{scheduleStatus}{attendance.checkedInAt ? ` · Checked in ${new Date(attendance.checkedInAt).toLocaleTimeString('en-PH', { timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit' })}` : ''}</small></div><div className="mechanic-attendance-actions">{!attendance.confirmedAt && workSchedule.status !== 'needs-admin-attention' && <button className="button-secondary" type="button" disabled={busy} onClick={() => updateAttendance(job, 'confirm')}>Confirm assignment</button>}{isToday && !attendance.checkedInAt && <button className="button-secondary" type="button" disabled={busy} onClick={() => updateAttendance(job, 'check-in')}>Check in</button>}{status !== 'reported-unavailable' && !attendance.checkedInAt && <button className="button-secondary danger" type="button" disabled={busy} onClick={() => updateAttendance(job, 'unavailable')}>Report unavailable</button>}</div></div>;
         })}
       </div>
     </section>

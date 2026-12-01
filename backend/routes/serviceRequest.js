@@ -5,6 +5,7 @@ const { authorizeRoles } = require('../middleware/authorize');
 const paymentUpload = require('../middleware/paymentUpload');
 const mechanicSchedule = require('../controllers/mechanicScheduleController');
 const serviceMaterialController = require('../controllers/serviceMaterialController');
+const serviceWorkScheduleController = require('../controllers/serviceWorkScheduleController');
 
 // User gets their own service requests
 router.get('/my', authorizeRoles('customer'), serviceRequestController.getUserServiceRequests);
@@ -34,6 +35,8 @@ router.post('/:id/queue/cancel', authorizeRoles('customer'), async (req, res) =>
 router.post('/:id/attendance/:action', authorizeRoles('mechanic', 'admin'), mechanicSchedule.updateAttendance);
 router.post('/:id/schedule/respond', authorizeRoles('customer'), mechanicSchedule.respondToScheduleChange);
 router.post('/:id/schedule/propose', authorizeRoles('admin'), serviceRequestController.proposeServiceReschedule);
+router.post('/:id/work-schedule/propose', authorizeRoles('mechanic'), serviceWorkScheduleController.proposeWorkSchedule);
+router.post('/:id/work-schedule/review', authorizeRoles('admin'), serviceWorkScheduleController.reviewWorkSchedule);
 router.get('/:id/replacements', authorizeRoles('admin'), serviceRequestController.getReplacementMechanics);
 router.get('/materials/inventory', authorizeRoles('admin', 'mechanic'), serviceMaterialController.getInventoryMaterials);
 router.put('/:id/materials', authorizeRoles('admin', 'mechanic'), serviceMaterialController.saveServiceMaterials);

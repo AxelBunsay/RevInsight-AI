@@ -93,6 +93,7 @@ export function getJobActions(job) {
 }
 
 export async function performJobAction(job, action, details) {
+  if (action === 'schedule-propose') return api.proposeMechanicWorkSchedule(job._id, details);
   if (action === 'quote') return api.submitMechanicQuote(job._id, details);
   if (action === 'decline-quote') return api.declineMechanicQuoteRequest(job._id, details.reason);
   if (action === 'complete') return api.updateMechanicJobStatus(job._id, 'completed');

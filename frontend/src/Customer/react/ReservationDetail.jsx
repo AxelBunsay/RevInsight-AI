@@ -18,6 +18,9 @@ import '../styles/customer-flow.css';
 const money = (value) => `₱${Number(value || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const statusClass = (status) => `status-${String(status || '').toLowerCase().replaceAll(' ', '-')}`;
 const formatDate = (value) => value ? new Date(value).toLocaleString('en-PH') : 'Not yet';
+const formatManilaDate = (value) => value ? new Intl.DateTimeFormat('en-PH', {
+  dateStyle: 'medium', timeZone: 'Asia/Manila'
+}).format(new Date(value)) : '';
 const reservationItemName = (item) => item.variantLabel && !String(item.name || '').includes(item.variantLabel)
   ? `${item.name || item.productName || 'Product'} - ${item.variantLabel}`
   : item.name || item.productName || 'Product';
@@ -170,6 +173,7 @@ export default function ReservationDetail() {
 
   if (serviceBooking) {
     const quotePending = ['quote_requested', 'quoted'].includes(serviceBooking.quoteStatus);
+    const workSchedule = serviceBooking.workSchedule || {};
     const paymentPending = serviceBooking.paymentMethod !== 'Cash' && !['awaiting','pay-at-shop'].includes(serviceBooking.quoteCheckout) && !quotePending && (serviceBooking.paymentStatus || 'Payment Pending') === 'Payment Pending'
       && !['cancelled', 'declined', 'completed'].includes(serviceBooking.status);
     const serviceStatus = getServiceBookingStatus(serviceBooking);
@@ -179,11 +183,22 @@ export default function ReservationDetail() {
         {error && <p className="customer-error" role="alert">{error}</p>}
         {message && <p className="customer-success" role="status">{message}</p>}
         <section className="customer-reservation-detail-card">
-          <div className="customer-reservation-card-top"><div><p className="customer-eyebrow">SERVICE REQUEST · {serviceBooking.code || serviceBooking._id}</p><h1>{formatServiceName(serviceBooking.serviceType, serviceBooking.units, serviceBooking.unitLabel)}</h1><p>{serviceBooking.pricePerUnit ? `${serviceUnitSummary(serviceBooking.units || 1, serviceBooking.unitLabel)} · ` : ''}{serviceBooking.queueKey ? 'Service queue · no service date confirmed' : serviceBooking.scheduledDate ? `Legacy schedule: ${formatDate(serviceBooking.scheduledDate)} · not guaranteed` : 'Service date to be confirmed'}{!serviceBooking.queueKey && serviceBooking.startTime ? ` · ${serviceBooking.startTime} - ${serviceBooking.endTime}` : ''}{serviceBooking.vehicle ? ` · ${serviceBooking.vehicle}` : ''}</p></div><span className={`customer-status-pill ${statusClass(serviceStatus)}`}>{serviceStatus}</span></div>
+          <div className="customer-reservation-card-top"><div><p className="customer-eyebrow">SERVICE REQUEST · {serviceBooking.code || serviceBooking._id}</p><h1>{formatServiceName(serviceBooking.serviceType, serviceBooking.units, serviceBooking.unitLabel)}</h1><p>{serviceBooking.pricePerUnit ? `${serviceUnitSummary(serviceBooking.units || 1, serviceBooking.unitLabel)} · ` : ''}{workSchedule.status === 'needs-admin-attention' ? 'Work schedule needs Admin review' : workSchedule.confirmedDate ? 'Work schedule confirmed' : serviceBooking.queueKey ? 'Service queue · no service date confirmed' : serviceBooking.scheduledDate ? `Legacy schedule: ${formatDate(serviceBooking.scheduledDate)} · not guaranteed` : 'Service date to be confirmed'}{!workSchedule.confirmedDate && !serviceBooking.queueKey && serviceBooking.startTime ? ` · ${serviceBooking.startTime} - ${serviceBooking.endTime}` : ''}{serviceBooking.vehicle ? ` · ${serviceBooking.vehicle}` : ''}</p></div><span className={`customer-status-pill ${statusClass(serviceStatus)}`}>{serviceStatus}</span></div>
           {serviceBooking.partsSource === 'customer' && <span className="customer-parts-source-tag">Own parts</span>}
           <section aria-label="Parts and materials used">
             <h2>Parts and materials used</h2>
             <ServiceMaterialsList materials={serviceBooking.usedMaterials || []} />
+          </section>
+          <section className="customer-work-schedule" aria-label="Work schedule">
+            <h2>Work schedule</h2>
+            {workSchedule.status === 'needs-admin-attention'
+              ? <p role="status">The previous planned work schedule needs Admin review and is no longer confirmed. The shop will contact you before confirming a replacement time.</p>
+              : workSchedule.confirmedDate && ['confirmed', 'pending-review'].includes(workSchedule.status)
+              ? <p><strong>Confirmed planned start:</strong> {formatManilaDate(workSchedule.confirmedDate)} at {workSchedule.confirmedStartTime}. Timing may vary with service progress.</p>
+              : serviceBooking.queueKey
+                ? <p>This request remains in the service queue. No work schedule has been confirmed.</p>
+                : <p>A work schedule has not been confirmed.</p>}
+            {workSchedule.status === 'pending-review' && <p role="status"><strong>Proposed schedule — Pending Admin confirmation:</strong> {formatManilaDate(workSchedule.proposedDate)} at {workSchedule.proposedStartTime}. This is not yet a confirmed appointment.</p>}
           </section>
           <div className="customer-reservation-detail-meta"><div><span>Parts</span><strong>{serviceBooking.partsSource === 'customer' ? 'Customer brings own parts' : 'From the shop'}</strong></div>{!quotePending && <><ServicePriceBreakdown servicePriceTotal={serviceBooking.servicePriceTotal} mechanicFeeTotal={serviceBooking.mechanicFeeTotal} estimatedPrice={serviceBooking.estimatedPrice} /><ServicePaymentBreakdown booking={serviceBooking} /></>}<div><span>Mechanic</span><strong>{[serviceBooking.mechanic?.firstName,serviceBooking.mechanic?.lastName].filter(Boolean).join(' ') || 'Awaiting assignment'}</strong></div><div><span>Payment</span><strong>{serviceBooking.paymentStatus === 'Payment Pending' && serviceBooking.quoteCheckout === 'pay-at-shop' ? 'Payment due' : serviceBooking.paymentStatus}</strong></div><div><span>Service reference</span><strong>{serviceBooking.code || serviceBooking._id}</strong></div>{serviceBooking.paymentReference && <div><span>Payment reference</span><strong>{serviceBooking.paymentReference}</strong></div>}</div>
           {serviceBooking.scheduledDate && serviceBooking.attendance?.confirmationStatus !== 'confirmed' && <p className="customer-booking-not-confirmed">The scheduled mechanic assignment is not confirmed yet. The shop will update you if it changes.</p>}
